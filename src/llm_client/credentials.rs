@@ -10,6 +10,8 @@ use std::sync::Mutex;
 pub enum CredentialProvider {
     /// Static API key — existing behavior for Anthropic, OpenAI, etc.
     Static(String),
+    /// Resolves the AWS chain at request time and signs the actual wire body.
+    Bedrock(super::bedrock::Bedrock),
 
     /// gcloud / keyless Gemini: sends empty Bearer header accepted by generativelanguage.googleapis.com.
     GcloudAdc {
@@ -26,6 +28,7 @@ impl CredentialProvider {
     pub fn get(&self) -> Result<String, String> {
         match self {
             Self::Static(key) => Ok(key.clone()),
+            Self::Bedrock(_) => Err("Bedrock needs a signed or bearer-authenticated request".into()),
             Self::GcloudAdc { .. } => {
                 // generativelanguage.googleapis.com/v1beta/openai/ does NOT accept OAuth tokens —
                 // any real token (user or ADC, even with cloud-platform scope) returns 401.
@@ -40,7 +43,7 @@ impl CredentialProvider {
     pub fn is_empty(&self) -> bool {
         match self {
             Self::Static(key) => key.is_empty(),
-            Self::GcloudAdc { .. } => false,
+            Self::GcloudAdc { .. } | Self::Bedrock(_) => false,
         }
     }
 

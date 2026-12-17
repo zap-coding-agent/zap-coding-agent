@@ -232,6 +232,83 @@ impl OpenAiClient {
         out
     }
 
+    async fn post(&self, body_bytes: &[u8]) -> Result<reqwest::Response> {
+        if let super::CredentialProvider::Bedrock(aws) = &self.credential {
+            return aws.post(body_bytes).await;
+        }
+        // Fetch the credential (static key or gcloud ADC token).
+        let api_key = self.credential.get().map_err(|e| anyhow::anyhow!("{e}"))?;
+
+        if let Ok(mut v) = serde_json::from_slice::<serde_json::Value>(body_bytes) {
+            let n = v["tools"].as_array().map(|t| t.len()).unwrap_or(0);
+
+            let auth_val = if api_key.is_empty() {
+                String::new()
+            } else if self.auth_header == "Authorization" {
+                format!("Bearer {}", api_key)
+            } else {
+                // Custom header like x-goog-api-key — value is the key directly.
+                api_key.clone()
+            };
+            let curl = if auth_val.is_empty() {
+                build_curl_block("openai", &self.url, &self.auth_header, "", &v)
+            } else {
+                build_curl_block("openai", &self.url, &self.auth_header, &auth_val, &v)
+            };
+
+            if n > 0 {
+                v["tools"] = serde_json::json!(format!("<{n} tools — omitted>"));
+            }
+            if let Ok(pretty) = serde_json::to_string_pretty(&v) {
+                let auth_line = if auth_val.is_empty() {
+                    "(no auth)".to_string()
+                } else {
+                    format!("{}: {}", self.auth_header, redact_token(&auth_val))
+                };
+                let extra_lines: String = self.extra_headers.iter()
+                    .map(|(k, v)| format!("\n{k}: {v}"))
+                    .collect();
+                crate::log::write_llm(
+                    "REQUEST [openai]",
+                    &format!("POST {}\n{}{}\n\n{}{}", self.url, auth_line, extra_lines, pretty, curl),
+                );
+            }
+        }
+
+        let auth_header = &self.auth_header;
+        let extra_headers = &self.extra_headers;
+        send_with_retry(&self.http, |http| {
+            let mut req = http
+                .post(&self.url)
+                .header("content-type", "application/json")
+                .body(body_bytes.to_vec());
+            // Streaming responses are read incrementally — the client's global total
+            // timeout would kill long generations (and local-model prompt processing,
+            // which can take minutes before the first byte). Idle detection in the
+            // stream loop below handles stuck servers instead.
+            if !self.disable_stream {
+                req = req.timeout(std::time::Duration::from_secs(3600));
+            }
+            // GcloudAdc always sends Authorization header (even empty) — Gemini accepts
+            // "Bearer " (empty token) but rejects missing auth entirely (returns 400).
+            let send_header = !api_key.is_empty() || self.credential.always_send_auth_header();
+            if send_header {
+                let value = if auth_header == "Authorization" {
+                    format!("Bearer {}", api_key)
+                } else {
+                    api_key.clone()
+                };
+                req = req.header(auth_header.as_str(), &value);
+            }
+            for (name, value) in extra_headers {
+                req = req.header(name.as_str(), value.as_str());
+            }
+            req
+        })
+        .await
+        .context("failed to reach OpenAI-compatible API")
+    }
+
     fn encode_tools(tools: &[serde_json::Value]) -> Vec<serde_json::Value> {
         tools
             .iter()
@@ -298,77 +375,7 @@ impl LlmProvider for OpenAiClient {
 
         let tools_were_sent = !oai_tools.is_empty();
 
-        // Fetch the credential (static key or gcloud ADC token).
-        let api_key = self.credential.get().map_err(|e| anyhow::anyhow!("{e}"))?;
-
-        if let Ok(mut v) = serde_json::from_slice::<serde_json::Value>(&body_bytes) {
-            let n = v["tools"].as_array().map(|t| t.len()).unwrap_or(0);
-
-            let auth_val = if api_key.is_empty() {
-                String::new()
-            } else if self.auth_header == "Authorization" {
-                format!("Bearer {}", api_key)
-            } else {
-                // Custom header like x-goog-api-key — value is the key directly.
-                api_key.clone()
-            };
-            let curl = if auth_val.is_empty() {
-                build_curl_block("openai", &self.url, &self.auth_header, "", &v)
-            } else {
-                build_curl_block("openai", &self.url, &self.auth_header, &auth_val, &v)
-            };
-
-            if n > 0 {
-                v["tools"] = serde_json::json!(format!("<{n} tools — omitted>"));
-            }
-            if let Ok(pretty) = serde_json::to_string_pretty(&v) {
-                let auth_line = if auth_val.is_empty() {
-                    "(no auth)".to_string()
-                } else {
-                    format!("{}: {}", self.auth_header, redact_token(&auth_val))
-                };
-                let extra_lines: String = self.extra_headers.iter()
-                    .map(|(k, v)| format!("\n{k}: {v}"))
-                    .collect();
-                crate::log::write_llm(
-                    "REQUEST [openai]",
-                    &format!("POST {}\n{}{}\n\n{}{}", self.url, auth_line, extra_lines, pretty, curl),
-                );
-            }
-        }
-
-        let auth_header = &self.auth_header;
-        let extra_headers = &self.extra_headers;
-        let resp = send_with_retry(&self.http, |http| {
-            let mut req = http
-                .post(&self.url)
-                .header("content-type", "application/json")
-                .body(body_bytes.clone());
-            // Streaming responses are read incrementally — the client's global total
-            // timeout would kill long generations (and local-model prompt processing,
-            // which can take minutes before the first byte). Idle detection in the
-            // stream loop below handles stuck servers instead.
-            if !self.disable_stream {
-                req = req.timeout(std::time::Duration::from_secs(3600));
-            }
-            // GcloudAdc always sends Authorization header (even empty) — Gemini accepts
-            // "Bearer " (empty token) but rejects missing auth entirely (returns 400).
-            let send_header = !api_key.is_empty() || self.credential.always_send_auth_header();
-            if send_header {
-                let value = if auth_header == "Authorization" {
-                    format!("Bearer {}", api_key)
-                } else {
-                    api_key.clone()
-                };
-                req = req.header(auth_header.as_str(), &value);
-            }
-            for (name, value) in extra_headers {
-                req = req.header(name.as_str(), value.as_str());
-            }
-            req
-        })
-        .await
-        .context("failed to reach OpenAI-compatible API")?;
+        let resp = self.post(&body_bytes).await?;
 
         if !resp.status().is_success() {
             let status = resp.status();

@@ -726,6 +726,8 @@ First run will prompt for an API key and model. Use `/provider` to switch later.
 | Provider | Model examples | Auth |
 |---|---|---|
 | Anthropic | claude-sonnet-4-6, claude-opus-4-8 | API key |
+| [Amazon Bedrock Runtime](docs/bedrock.md) | converse/us.amazon.nova-lite-v1:0, responses/us.openai.gpt-5.4 | Bedrock API key or AWS credentials |
+| [Amazon Bedrock Mantle](docs/bedrock.md) | chat/openai.gpt-oss-20b, messages/anthropic.claude-haiku-4-5 | Bedrock API key or AWS credentials |
 | OpenAI | gpt-4o, gpt-4-turbo | API key |
 | Google Gemini | gemini-2.0-flash, gemini-2.5-pro | API key or gcloud ADC (keyless) |
 | LM Studio | gemma-4-e4b-it, qwen3-coder-30b | None (local) |

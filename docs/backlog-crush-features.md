@@ -72,6 +72,8 @@ Source: live comparison done 2026-06-23.
 
 ### 5. AWS Bedrock provider
 
+See [Bedrock configuration](bedrock.md) for the Runtime and Mantle providers.
+
 **What crush does:** First-class Bedrock client using the AWS SDK (sigv4 signing, region/profile config).
 
 **Why it matters for zap:** Enterprise users in AWS-locked environments can't use direct Anthropic API. Bedrock gives Claude access without a direct Anthropic account.

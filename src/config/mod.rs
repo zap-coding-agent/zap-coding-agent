@@ -306,11 +306,35 @@ fn resolve_provider_kind(provider_slug: &str, entry_kind: Option<&str>) -> Provi
     }
 }
 
+pub fn bedrock_models(slug: &str) -> Option<&'static [&'static str]> {
+    match slug {
+        "bedrock" => Some(&[
+            "invoke/us.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "converse/us.amazon.nova-lite-v1:0",
+            "chat/openai.gpt-oss-20b-1:0",
+            "messages/us.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "responses/us.openai.gpt-5.4",
+        ]),
+        "bedrock_mantle" => Some(&[
+            "chat/openai.gpt-oss-20b",
+            "messages/anthropic.claude-haiku-4-5",
+            "responses/openai.gpt-oss-20b",
+        ]),
+        _ => None,
+    }
+}
+
+pub fn bedrock_choices(slug: &str) -> Vec<String> {
+    bedrock_models(slug).unwrap_or_default().iter().copied()
+        .chain(["Other…"]).map(str::to_owned).collect()
+}
+
 impl Config {
     /// True when the user has never set up a provider: nothing in
     /// `~/.agent.toml` and no API-key env vars. Drives first-run onboarding.
     pub fn no_provider_configured(&self) -> bool {
-        self.all_providers.is_empty()
+        bedrock_models(&self.provider_slug).is_none()
+            && self.all_providers.is_empty()
             && self.api_key.is_empty()
             && std::env::var("AGENT_API_KEY").is_err()
             && std::env::var("ANTHROPIC_API_KEY").is_err()
@@ -344,34 +368,44 @@ impl Config {
 
         let provider = resolve_provider_kind(&provider_slug, active_entry.and_then(|e| e.kind.as_deref()));
 
-        // ── api_key ───────────────────────────────────────────────────────────
-        let api_key = env::var("AGENT_API_KEY").ok()
-            .or_else(|| active_entry.and_then(|e| e.api_key.clone()).filter(|k| !k.is_empty()))
-            .or(file.api_key)
-            .unwrap_or_else(|| match provider {
-                Provider::Anthropic => env::var("ANTHROPIC_API_KEY").unwrap_or_default(),
-                Provider::OpenAi    => env::var("OPENAI_API_KEY").unwrap_or_default(),
-            });
+        let (provider, api_key, model, base_url) = if let Some(models) = bedrock_models(&provider_slug) {
+            // AWS credentials are resolved at request time. Never inherit a
+            // direct-provider key, model or gateway from the legacy settings.
+            let model = env::var("AGENT_MODEL").ok()
+                .or_else(|| active_entry.and_then(|e| e.model.clone()))
+                .unwrap_or_else(|| models[0].to_owned());
+            (Provider::OpenAi, String::new(), model, None)
+        } else {
+            // ── api_key ───────────────────────────────────────────────────────────
+            let api_key = env::var("AGENT_API_KEY").ok()
+                .or_else(|| active_entry.and_then(|e| e.api_key.clone()).filter(|k| !k.is_empty()))
+                .or(file.api_key)
+                .unwrap_or_else(|| match provider {
+                    Provider::Anthropic => env::var("ANTHROPIC_API_KEY").unwrap_or_default(),
+                    Provider::OpenAi    => env::var("OPENAI_API_KEY").unwrap_or_default(),
+                });
 
-        // ── model ─────────────────────────────────────────────────────────────
-        let default_model = match provider {
-            Provider::Anthropic => "claude-opus-4-8".to_string(),
-            Provider::OpenAi    => "gemma-4-e4b-it".to_string(),
-        };
-        let model = env::var("AGENT_MODEL").ok()
-            .or_else(|| active_entry.and_then(|e| e.model.clone()))
-            .or(file.model)
-            .unwrap_or(default_model);
+            // ── model ─────────────────────────────────────────────────────────────
+            let default_model = match provider {
+                Provider::Anthropic => "claude-opus-4-8".to_string(),
+                Provider::OpenAi    => "gemma-4-e4b-it".to_string(),
+            };
+            let model = env::var("AGENT_MODEL").ok()
+                .or_else(|| active_entry.and_then(|e| e.model.clone()))
+                .or(file.model)
+                .unwrap_or(default_model);
 
-        // ── base_url ──────────────────────────────────────────────────────────
-        let default_base_url = match provider {
-            Provider::Anthropic => None,
-            Provider::OpenAi    => Some("http://localhost:1234/v1/chat/completions".to_string()),
+            // ── base_url ──────────────────────────────────────────────────────────
+            let default_base_url = match provider {
+                Provider::Anthropic => None,
+                Provider::OpenAi    => Some("http://localhost:1234/v1/chat/completions".to_string()),
+            };
+            let base_url = env::var("AGENT_BASE_URL").ok()
+                .or_else(|| active_entry.and_then(|e| e.base_url.clone()))
+                .or(file.base_url)
+                .or(default_base_url);
+            (provider, api_key, model, base_url)
         };
-        let base_url = env::var("AGENT_BASE_URL").ok()
-            .or_else(|| active_entry.and_then(|e| e.base_url.clone()))
-            .or(file.base_url)
-            .or(default_base_url);
 
         // ── permission_mode ───────────────────────────────────────────────────
         let pm_str = env::var("AGENT_PERMISSION_MODE").ok()
