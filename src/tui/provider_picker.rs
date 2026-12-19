@@ -1,10 +1,29 @@
 use super::app::{App, ProviderEntry, ProviderKind, ProviderPickerState};
 use crate::config::Config;
 
+pub(super) fn bedrock_entry(slug: &str) -> ProviderEntry {
+    let mantle = slug == "bedrock_mantle";
+    ProviderEntry {
+        slug: slug.into(),
+        name: if mantle { "Amazon Bedrock Mantle" } else { "Amazon Bedrock Runtime" }.into(),
+        hint: "AWS credentials or AWS_BEARER_TOKEN_BEDROCK".into(),
+        kind: ProviderKind::OpenAi,
+        models: crate::config::bedrock_choices(slug),
+        base_url: None,
+        needs_key: false,
+        coming_soon: false,
+        auth_header: None,
+        ready: false,
+    }
+}
+
 /// Return the selectable model list for the currently active provider.
 /// Priority: live-fetch (local/gomodel) → TOML models map → static fallback per slug.
 pub(crate) fn models_for_current_provider(config: &Config) -> Vec<String> {
     let slug = &config.provider_slug;
+    if crate::config::bedrock_models(slug).is_some() {
+        return crate::config::bedrock_choices(slug);
+    }
     if let Some(entry) = config.all_providers.get(slug) {
         if let Some(ref url) = entry.base_url {
             let fetched = crate::llm_client::fetch_openai_compatible_models_with_auth(
@@ -106,6 +125,8 @@ pub(super) fn open_provider_picker(app: &mut App, config: &Config) {
         ProviderEntry { slug: "anthropic".into(),  name: "Anthropic".into(),                  hint: "claude-fable-5 / claude-sonnet-4-6 / claude-opus-4-8".into(), kind: ProviderKind::Anthropic, models: vec!["claude-fable-5".into(), "claude-sonnet-4-6".into(), "claude-opus-4-8".into(), "claude-haiku-4-5-20251001".into(), "Other…".into()], base_url: None,                                                                                 needs_key: true,  coming_soon: false, auth_header: None,       ready: false },
         ProviderEntry { slug: "claude_code".into(),name: "Claude Code (Pro/Max API)".into(),  hint: if claude_code_ready { "claude-fable-5 / claude-sonnet-4-6 / claude-opus-4-8 · via claude CLI".into() } else { "requires claude CLI · Pro/Max plan".into() }, kind: ProviderKind::Anthropic, models: vec!["claude-fable-5".into(), "claude-sonnet-4-6".into(), "claude-opus-4-8".into()], base_url: None,                                                                                 needs_key: false, coming_soon: !claude_code_ready, auth_header: None, ready: claude_code_ready },
         ProviderEntry { slug: "codex".into(),     name: "OpenAI Codex (ChatGPT plan)".into(), hint: if codex_ready { "gpt-5.5 / o4-mini / gpt-4.1 / o3 … · via ChatGPT subscription".into() } else { "requires codex login · ChatGPT Plus/Pro plan".into() }, kind: ProviderKind::OpenAi, models: vec!["gpt-5.5".into(), "gpt-5.4".into(), "gpt-5".into(), "gpt-4.1".into(), "o4-mini".into(), "o3".into(), "gpt-4o".into(), "Other…".into()], base_url: None,                                                                                 needs_key: false, coming_soon: false, auth_header: None, ready: codex_ready },
+        bedrock_entry("bedrock"),
+        bedrock_entry("bedrock_mantle"),
         ProviderEntry { slug: "openai".into(),     name: "OpenAI".into(),                     hint: "gpt-4o / gpt-4o-mini / o3".into(),             kind: ProviderKind::OpenAi,    models: vec!["gpt-4o".into(), "gpt-4o-mini".into(), "o3".into(), "o4-mini".into(), "Other…".into()],    base_url: None,                                                                                 needs_key: true,  coming_soon: false, auth_header: None,       ready: false },
         ProviderEntry { slug: "gemini".into(),     name: "Google Gemini".into(),              hint: "gemini-2.5-pro / gemini-2.0-flash".into(),     kind: ProviderKind::OpenAi,    models: vec!["gemini-2.0-flash".into(), "gemini-2.5-pro".into(), "gemini-2.5-flash".into(), "Other…".into()],     base_url: Some("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions".into()), needs_key: true, coming_soon: false, auth_header: Some("x-goog-api-key"), ready: gemini_ready },
         ProviderEntry { slug: "deepseek".into(),   name: "DeepSeek".into(),                   hint: "deepseek-v4-pro / deepseek-v4-flash".into(),   kind: ProviderKind::OpenAi,    models: vec!["deepseek-v4-pro".into(), "deepseek-v4-flash".into(), "deepseek-chat".into(), "deepseek-reasoner".into(), "Other…".into()], base_url: Some("https://api.deepseek.com/v1/chat/completions".into()),                    needs_key: true, coming_soon: false, auth_header: None,       ready: false },

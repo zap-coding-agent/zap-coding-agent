@@ -70,13 +70,14 @@ fn codex_after_claude_code() {
 fn all_expected_providers_present() {
     let slugs = provider_slugs();
     for expected in &["lm_studio", "ollama", "anthropic", "claude_code", "codex",
+                      "bedrock", "bedrock_mantle",
                       "openai", "gemini", "deepseek", "groq", "mistral",
                       "xai", "together", "perplexity", "cohere",
                       "openrouter", "kimi", "zhipu", "qwen", "fireworks", "cerebras",
                       "opencode_zen", "yolo-auto", "custom"] {
         assert!(slugs.contains(expected), "provider '{}' missing from list", expected);
     }
-    assert_eq!(slugs.len(), 23, "expected 23 providers, got {}", slugs.len());
+    assert_eq!(slugs.len(), 25, "expected 25 providers, got {}", slugs.len());
 }
 
 // Both scenarios live in one test (rather than two `#[test]` fns) because

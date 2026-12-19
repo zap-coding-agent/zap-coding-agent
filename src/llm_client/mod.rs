@@ -1,5 +1,6 @@
 pub mod anthropic;
 pub mod auth;
+mod bedrock;
 pub mod claude_code;
 pub mod codex;
 pub mod credentials;
@@ -222,6 +223,13 @@ pub fn create_client(config: &Config) -> Box<dyn LlmProvider> {
         return Box::new(codex::CodexClient::new(config.model.clone(), suppress));
     }
 
+    if crate::config::bedrock_models(&config.provider_slug).is_some() {
+        let credential = CredentialProvider::Bedrock(bedrock::Bedrock::new(&config.provider_slug));
+        return Box::new(OpenAiClient::new(
+            credential, config.model.clone(), None, suppress, config.disable_stream, None, vec![], None,
+        ));
+    }
+
     // Look up the active provider entry for credential_method and auth_header.
     let entry = config.all_providers.get(&config.provider_slug);
 
@@ -274,9 +282,15 @@ pub(super) async fn send_with_retry(
     http: &reqwest::Client,
     build: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
 ) -> Result<reqwest::Response> {
+    retry_request(|| async { Ok(build(http).send().await?) }).await
+}
+
+async fn retry_request<F: std::future::Future<Output = Result<reqwest::Response>>>(
+    send: impl Fn() -> F,
+) -> Result<reqwest::Response> {
     let mut last_resp = None;
     for attempt in 0..MAX_RETRIES {
-        let resp = build(http).send().await?;
+        let resp = send().await?;
         let status = resp.status().as_u16();
         let retryable = status == 429 || status == 503 || status == 502;
         if !retryable {

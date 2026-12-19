@@ -442,6 +442,7 @@ pub(super) fn apply_provider_switch(
 ) {
     use super::app::{MsgRole, UiBlock, UiMessage};
     let mut new_config = base_config.clone();
+    let bedrock = crate::config::bedrock_models(&slug).is_some();
     new_config.provider = provider;
     new_config.provider_slug = slug.clone();
     new_config.model = model.clone();
@@ -487,7 +488,7 @@ pub(super) fn apply_provider_switch(
     session.config = new_config.clone();
     let _ = new_config.save();
     app.model = model.clone();
-    let status = if api_key.is_none() {
+    let status = if api_key.is_none() && !bedrock {
         format!("✓ Switched to {} · {}\n⚠ No API key saved — set AGENT_API_KEY env var or open /provider to add one", name, model)
     } else {
         format!("✓ Switched to {} · {}", name, model)
