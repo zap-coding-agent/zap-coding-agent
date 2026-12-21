@@ -40,6 +40,13 @@ pub fn client() -> &'static reqwest::Client {
 // ── Builder ───────────────────────────────────────────────────────────────────
 
 pub fn build(config: &Config) -> reqwest::Client {
+    builder(config).and_then(|b| Ok(b.build()?)).unwrap_or_else(|e| {
+        crate::zap_error!("failed to build HTTP client: {}. Using defaults.", e);
+        reqwest::Client::new()
+    })
+}
+
+pub(crate) fn builder(config: &Config) -> anyhow::Result<reqwest::ClientBuilder> {
     let mut builder = reqwest::Client::builder()
         .timeout(Duration::from_secs(config.timeout_secs))
         .user_agent(concat!("zap/", env!("CARGO_PKG_VERSION")))
@@ -56,7 +63,8 @@ pub fn build(config: &Config) -> reqwest::Client {
                 }
                 builder = builder.proxy(proxy);
             }
-            Err(e) => crate::zap_error!("invalid proxy URL '{}': {}", proxy_url, e),
+            Err(_) if config.native_bedrock() => anyhow::bail!("Invalid proxy URL for Bedrock"),
+            Err(e) => crate::zap_error!("invalid proxy URL: {}", e),
         }
     }
 
@@ -66,20 +74,18 @@ pub fn build(config: &Config) -> reqwest::Client {
     if let Some(ref ca_path) = config.ca_bundle {
         match load_ca(ca_path) {
             Ok(cert) => { builder = builder.add_root_certificate(cert); }
+            Err(e) if config.native_bedrock() => anyhow::bail!("Cannot load Bedrock CA bundle: {e}"),
             Err(e)   => crate::zap_error!("could not load CA bundle '{}': {}", ca_path, e),
         }
     }
 
     // ── TLS verification ──────────────────────────────────────────────────────
-    if config.tls_skip_verify {
+    if config.tls_skip_verify && !config.native_bedrock() {
         crate::zap_warn!("TLS certificate verification is disabled (tls_skip_verify=true). Only use this on trusted networks.");
         builder = builder.danger_accept_invalid_certs(true);
     }
 
-    builder.build().unwrap_or_else(|e| {
-        crate::zap_error!("failed to build HTTP client: {}. Using defaults.", e);
-        reqwest::Client::new()
-    })
+    Ok(builder)
 }
 
 fn build_defaults() -> reqwest::Client {

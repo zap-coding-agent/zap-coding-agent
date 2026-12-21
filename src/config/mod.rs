@@ -291,7 +291,7 @@ impl FileConfig {
 /// to `OpenAi`) for every OTHER piece of code that reads it, e.g.
 /// `provider_supports_vision` — it happened to work there by coincidence, not
 /// because the value was actually correct.
-fn resolve_provider_kind(provider_slug: &str, entry_kind: Option<&str>) -> Provider {
+pub(crate) fn resolve_provider_kind(provider_slug: &str, entry_kind: Option<&str>) -> Provider {
     match provider_slug {
         "claude_code" => Provider::Anthropic,
         "codex"       => Provider::OpenAi,
@@ -305,6 +305,10 @@ fn resolve_provider_kind(provider_slug: &str, entry_kind: Option<&str>) -> Provi
         }
     }
 }
+
+#[cfg(not(feature = "bedrock"))]
+pub(crate) const BEDROCK_DISABLED: &str =
+    "Native Amazon Bedrock requires the bedrock feature. Rebuild with cargo build --release --features bedrock.";
 
 pub fn bedrock_models(slug: &str) -> Option<&'static [&'static str]> {
     match slug {
@@ -330,6 +334,25 @@ pub fn bedrock_choices(slug: &str) -> Vec<String> {
 }
 
 impl Config {
+    /// A named gateway with its own endpoint predates the native provider slugs.
+    pub fn native_bedrock(&self) -> bool {
+        self.base_url.is_none() && bedrock_models(&self.provider_slug).is_some()
+    }
+
+    pub fn bedrock_gateway(&self, slug: &str) -> bool {
+        bedrock_models(slug).is_some()
+            && self.all_providers.get(slug).is_some_and(|entry| entry.base_url.is_some())
+    }
+
+    /// Keep saved native entries out of the custom gateway list in builds without AWS.
+    pub(crate) fn provider_available(&self, slug: &str) -> bool {
+        cfg!(feature = "bedrock") || bedrock_models(slug).is_none() || self.bedrock_gateway(slug)
+    }
+
+    pub fn bedrock_gpt_oss(&self) -> bool {
+        self.native_bedrock() && self.model.rsplit('/').next().is_some_and(|id| id.starts_with("openai.gpt-oss-"))
+    }
+
     /// True when the user has never set up a provider: nothing in
     /// `~/.agent.toml` and no API-key env vars. Drives first-run onboarding.
     pub fn no_provider_configured(&self) -> bool {
@@ -351,7 +374,10 @@ impl Config {
     /// resolving its key, model and endpoint from `~/.agent.toml`. Used to
     /// switch to an already-configured provider without an interactive picker.
     pub fn load_with_provider(provider: Option<&str>) -> Result<Self> {
-        let file = FileConfig::load();
+        Self::from_file(provider, FileConfig::load())
+    }
+
+    fn from_file(provider: Option<&str>, file: FileConfig) -> Result<Self> {
 
         // ── provider slug ─────────────────────────────────────────────────────
         let provider_slug = provider.map(str::to_string)
@@ -368,7 +394,13 @@ impl Config {
 
         let provider = resolve_provider_kind(&provider_slug, active_entry.and_then(|e| e.kind.as_deref()));
 
-        let (provider, api_key, model, base_url) = if let Some(models) = bedrock_models(&provider_slug) {
+        let native = bedrock_models(&provider_slug)
+            .filter(|_| active_entry.and_then(|e| e.base_url.as_ref()).is_none());
+        #[cfg(not(feature = "bedrock"))]
+        if native.is_some() {
+            anyhow::bail!(BEDROCK_DISABLED);
+        }
+        let (provider, api_key, model, base_url) = if let Some(models) = native {
             // AWS credentials are resolved at request time. Never inherit a
             // direct-provider key, model or gateway from the legacy settings.
             let model = env::var("AGENT_MODEL").ok()

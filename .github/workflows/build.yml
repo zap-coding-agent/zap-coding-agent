@@ -68,7 +68,7 @@ jobs:
             ${{ runner.os }}-${{ matrix.target }}-cargo-
 
       - name: Build release binary
-        run: cargo build --release --target ${{ matrix.target }}
+        run: cargo build --release --features bedrock --target ${{ matrix.target }}
 
       - name: Stage binary
         shell: bash

@@ -1,6 +1,62 @@
 use super::*;
 use std::collections::HashMap;
 
+#[cfg(not(feature = "bedrock"))]
+#[test]
+fn native_bedrock_is_unavailable_without_the_feature() {
+    for slug in ["bedrock", "bedrock_mantle"] {
+        let saved = format!("[providers.{slug}]\nmodel = 'chat/openai.gpt-oss-20b'");
+        let other = Config::from_file(Some("openai"), toml::from_str(&saved).unwrap()).unwrap();
+        assert!(!other.provider_available(slug));
+        assert!(other.provider_available("openai"));
+        let err = Config::from_file(Some(slug), toml::from_str(&saved).unwrap()).unwrap_err();
+        assert!(err.to_string().contains("--features bedrock"));
+    }
+}
+
+#[tokio::test]
+async fn bedrock_gateway_survives_save_and_reload() {
+    use axum::{http::HeaderMap, routing::post, Json, Router};
+    use crate::llm_client::{create_client, ContentBlock, Message};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let app = Router::new().route("/v1/chat/completions", post(
+        |headers: HeaderMap, Json(body): Json<serde_json::Value>| async move {
+            assert_eq!(headers["authorization"], "Bearer fixture");
+            assert_eq!(body["model"], "bedrock/legacy-alias");
+            Json(serde_json::json!({"choices":[{"message":{"content":"gateway ok"},"finish_reason":"stop"}]}))
+        }
+    ));
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    for slug in ["bedrock", "bedrock_mantle"] {
+        let mut file: FileConfig = toml::from_str(&format!(r#"
+            provider = "{slug}"
+            disable_stream = true
+            [providers.{slug}]
+            kind = "openai"
+            model = "bedrock/legacy-alias"
+            base_url = "{url}"
+            api_key = "fixture"
+        "#)).unwrap();
+        let temp = tempfile::NamedTempFile::new().unwrap();
+        for _ in 0..2 {
+            let mut cfg = Config::from_file(Some(slug), file).unwrap();
+            assert!(cfg.bedrock_gateway(slug));
+            assert!(cfg.provider_available(slug));
+            assert!(!cfg.native_bedrock());
+            assert_eq!(cfg.base_url.as_deref(), Some(url.as_str()));
+            assert_eq!(cfg.api_key, "fixture");
+            assert_eq!(cfg.model, "bedrock/legacy-alias");
+            cfg.output_format = OutputFormat::Json;
+            let result = create_client(&cfg).send("test", &[Message::user_text("hello")], &[], None, 0).await.unwrap();
+            assert!(matches!(&result.content[0], ContentBlock::Text { text } if text == "gateway ok"));
+            cfg.save_to(temp.path()).unwrap();
+            file = toml::from_str(&std::fs::read_to_string(temp.path()).unwrap()).unwrap();
+        }
+    }
+    server.abort();
+}
+
 fn make_model_entry(context: Option<usize>, reasoning: bool) -> ModelEntry {
     ModelEntry { name: None, reasoning, context, output: None }
 }

@@ -705,6 +705,8 @@ cargo build --release
 cp target/release/zap ~/.local/bin/zap
 ```
 
+The default Cargo build omits the AWS SDK. For native [Amazon Bedrock](docs/bedrock.md) support, build with `cargo build --release --features bedrock` before installing the binary. GitHub release builds enable this feature.
+
 ---
 
 ## Quickstart

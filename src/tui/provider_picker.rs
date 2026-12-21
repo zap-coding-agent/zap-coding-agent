@@ -21,7 +21,7 @@ pub(super) fn bedrock_entry(slug: &str) -> ProviderEntry {
 /// Priority: live-fetch (local/gomodel) → TOML models map → static fallback per slug.
 pub(crate) fn models_for_current_provider(config: &Config) -> Vec<String> {
     let slug = &config.provider_slug;
-    if crate::config::bedrock_models(slug).is_some() {
+    if config.native_bedrock() {
         return crate::config::bedrock_choices(slug);
     }
     if let Some(entry) = config.all_providers.get(slug) {
@@ -149,11 +149,12 @@ pub(super) fn open_provider_picker(app: &mut App, config: &Config) {
     ];
 
     // Append user-configured providers (slugs not in the built-in list) from config.
+    entries.retain(|e| config.provider_available(&e.slug) && !config.bedrock_gateway(&e.slug));
     let known_slugs: std::collections::HashSet<&str> =
         entries.iter().map(|e| e.slug.as_str()).collect();
     let mut user_entries: Vec<ProviderEntry> = config.all_providers
         .iter()
-        .filter(|(slug, _)| !known_slugs.contains(slug.as_str()))
+        .filter(|(slug, _)| !known_slugs.contains(slug.as_str()) && config.provider_available(slug))
         .map(|(slug, entry)| {
             let base = entry.base_url.as_deref()
                 .unwrap_or("custom endpoint")

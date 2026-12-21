@@ -1,5 +1,6 @@
 pub mod anthropic;
 pub mod auth;
+#[cfg(feature = "bedrock")]
 mod bedrock;
 pub mod claude_code;
 pub mod codex;
@@ -25,6 +26,7 @@ const MAX_RETRIES: u32 = 5;
 
 /// Returns false for providers known to reject image content blocks.
 pub fn provider_supports_vision(config: &Config) -> bool {
+    if config.bedrock_gpt_oss() { return false; }
     match config.provider {
         Provider::Anthropic => true,
         Provider::OpenAi => {
@@ -156,6 +158,8 @@ pub enum ContentBlock {
     Image { media_type: String, data: String },
     Thinking { thinking: String, signature: String },
     Reasoning { content: String },
+    /// Opaque, ordered continuation state, scoped to a single Bedrock route.
+    BedrockReasoning { route: String, block: serde_json::Value },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -210,6 +214,20 @@ pub trait LlmProvider: Send + Sync {
 
 // ── Factory ───────────────────────────────────────────────────────────────────
 
+// Library callers can construct Config directly, bypassing Config::load.
+#[cfg(not(feature = "bedrock"))]
+struct BedrockDisabled;
+
+#[cfg(not(feature = "bedrock"))]
+#[async_trait]
+impl LlmProvider for BedrockDisabled {
+    async fn send(
+        &self, _: &str, _: &[Message], _: &[serde_json::Value], _: Option<BeforeOutput>, _: u32,
+    ) -> Result<ApiResponse> {
+        anyhow::bail!(crate::config::BEDROCK_DISABLED)
+    }
+}
+
 pub fn create_client(config: &Config) -> Box<dyn LlmProvider> {
     let suppress = config.output_format == OutputFormat::Json;
 
@@ -223,11 +241,11 @@ pub fn create_client(config: &Config) -> Box<dyn LlmProvider> {
         return Box::new(codex::CodexClient::new(config.model.clone(), suppress));
     }
 
-    if crate::config::bedrock_models(&config.provider_slug).is_some() {
-        let credential = CredentialProvider::Bedrock(bedrock::Bedrock::new(&config.provider_slug));
-        return Box::new(OpenAiClient::new(
-            credential, config.model.clone(), None, suppress, config.disable_stream, None, vec![], None,
-        ));
+    if config.native_bedrock() {
+        #[cfg(feature = "bedrock")]
+        return Box::new(bedrock::Bedrock::new(config));
+        #[cfg(not(feature = "bedrock"))]
+        return Box::new(BedrockDisabled);
     }
 
     // Look up the active provider entry for credential_method and auth_header.

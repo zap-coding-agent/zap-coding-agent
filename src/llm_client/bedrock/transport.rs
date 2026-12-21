@@ -1,21 +1,22 @@
-use anyhow::{anyhow, bail, Result};
+use anyhow::{bail, Result};
 use futures::StreamExt;
 use reqwest::{Client, Response};
 use serde_json::Value;
+use std::time::Duration;
 
-use super::{reply, request::Endpoint};
+use super::{
+    reply,
+    request::{Endpoint, Request},
+    stream::Stream,
+};
+use crate::llm_client::{ApiResponse, ContentBlock};
 
-/// Rebuild the headers for every send, including any retry. AWS signs the
-/// serialized payload, so do not let an HTTP client re-encode it afterwards.
 pub(super) async fn post(
     http: &Client,
-    base: &str,
+    endpoint: &Endpoint<'_>,
+    wire: &Request,
     key: Option<&str>,
-    chat: Value,
 ) -> Result<Response> {
-    let endpoint =
-        Endpoint::parse(base).ok_or_else(|| anyhow!("Expected a regional Bedrock address"))?;
-    let wire = endpoint.prepare(chat).map_err(anyhow::Error::msg)?;
     let body = wire.body.to_string();
     let response = super::super::retry_request(|| async {
         let headers = endpoint
@@ -36,30 +37,57 @@ pub(super) async fn post(
             response.text().await?.chars().take(500).collect::<String>()
         );
     }
-    if !wire.stream {
-        let json =
-            reply::completion(&wire, &response.bytes().await?).map_err(anyhow::Error::msg)?;
-        return Ok(http::Response::builder()
-            .header("content-type", "application/json")
-            .body(json)?
-            .into());
-    }
-    let initial = (response.bytes_stream(), Some(reply::Stream::new(&wire)));
-    let events = futures::stream::try_unfold(initial, |(mut source, state)| async move {
-        let Some(mut decoder) = state else {
-            return Ok::<_, anyhow::Error>(None);
-        };
-        while let Some(chunk) = source.next().await {
-            let events = decoder.feed(&chunk?).map_err(anyhow::Error::msg)?;
-            if !events.is_empty() {
-                return Ok(Some((events, (source, Some(decoder)))));
+    Ok(response)
+}
+
+pub(super) async fn read(
+    response: Response,
+    wire: &Request,
+    tools: &[Value],
+    mut output: impl FnMut(&str),
+) -> Result<ApiResponse> {
+    let mut displayed = String::new();
+    let result = if wire.stream {
+        let idle = Duration::from_secs(
+            std::env::var("AGENT_STREAM_IDLE_SECS")
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(600),
+        );
+        let mut source = response.bytes_stream();
+        let mut decoder = Stream::new(wire);
+        while let Some(chunk) = tokio::time::timeout(idle, source.next())
+            .await
+            .map_err(|_| anyhow::anyhow!("Bedrock stream idle for {}s", idle.as_secs()))?
+        {
+            let text = decoder.feed(&chunk?)?;
+            if !text.is_empty() {
+                output(&text);
+                displayed.push_str(&text);
             }
         }
-        let end = decoder.end().map_err(anyhow::Error::msg)?;
-        Ok(Some((end, (source, None))))
-    });
-    Ok(http::Response::builder()
-        .header("content-type", "text/event-stream")
-        .body(reqwest::Body::wrap_stream(events))?
-        .into())
+        decoder.end(tools)?
+    } else {
+        reply::completion(
+            wire,
+            serde_json::from_slice(&response.bytes().await?)?,
+            tools,
+        )?
+    };
+    // A final Responses item can include text that had no delta.
+    let text: String = result
+        .content
+        .iter()
+        .filter_map(|b| match b {
+            ContentBlock::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    let rest = text
+        .strip_prefix(&displayed)
+        .ok_or_else(|| anyhow::anyhow!("Bedrock stream disagrees with final text"))?;
+    if !rest.is_empty() {
+        output(rest);
+    }
+    Ok(result)
 }

@@ -188,7 +188,8 @@ fn provider(session: &mut Session, arg: &str) -> String {
     let (slug, model) = split(arg);
     let cfg = &session.config;
     if slug.is_empty() {
-        let mut slugs: Vec<&String> = cfg.all_providers.keys().collect();
+        let mut slugs: Vec<&String> = cfg.all_providers.keys()
+            .filter(|name| cfg.provider_available(name)).collect();
         slugs.sort();
         let mut s = format!("**Current:** `{}` · `{}`\n\n**Configured providers:**\n", cfg.provider_slug, session.model);
         for name in slugs {
@@ -299,6 +300,7 @@ fn context(session: &Session) -> String {
         ContentBlock::ToolResult { content, .. } => content.len(),
         ContentBlock::Thinking { thinking, .. } => thinking.len(),
         ContentBlock::Reasoning { content } => content.len(),
+        ContentBlock::BedrockReasoning { block, .. } => block.to_string().len(),
         ContentBlock::Image { .. } => 0,
     };
     let starts: Vec<usize> = msgs.iter().enumerate()
