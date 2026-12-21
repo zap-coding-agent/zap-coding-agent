@@ -299,6 +299,7 @@ fn context(session: &Session) -> String {
         ContentBlock::ToolResult { content, .. } => content.len(),
         ContentBlock::Thinking { thinking, .. } => thinking.len(),
         ContentBlock::Reasoning { content } => content.len(),
+        ContentBlock::BedrockReasoning { block, .. } => block.to_string().len(),
         ContentBlock::Image { .. } => 0,
     };
     let starts: Vec<usize> = msgs.iter().enumerate()

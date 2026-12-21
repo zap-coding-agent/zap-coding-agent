@@ -59,7 +59,9 @@ pub fn configured_context_limit(config: &Config) -> usize {
                     )
                 })
         })
-        .unwrap_or_else(|| {
+        .unwrap_or_else(|| if config.bedrock_gpt_oss() {
+            128 * 1024
+        } else {
             model_context_limit(&config.model)
         })
 }
@@ -570,6 +572,7 @@ impl Session {
                 ContentBlock::Image { data, .. }         => data.len() / 4,
                 ContentBlock::Thinking { thinking, .. }  => thinking.len() / 4,
                 ContentBlock::Reasoning { content, .. }  => content.len() / 4,
+                ContentBlock::BedrockReasoning { block, .. } => block.to_string().len() / 4,
             }).sum::<usize>()
         }).sum();
         chars / 4

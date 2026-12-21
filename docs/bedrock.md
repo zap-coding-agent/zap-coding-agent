@@ -14,7 +14,7 @@ AWS_REGION=us-east-1 AGENT_PROVIDER=bedrock \
   AGENT_MODEL=invoke/us.anthropic.claude-haiku-4-5-20251001-v1:0 zap
 ```
 
-To save a model choice in `~/.agent.toml`, leave credentials in the environment or profile.
+To save a native model choice in `~/.agent.toml`, leave credentials in the environment or profile and omit `base_url`.
 
 ```toml
 provider = "bedrock_mantle"
@@ -40,12 +40,24 @@ Use the API prefix before the exact model or inference profile ID. Everything af
 
 For image input on Chat Completions or Responses, try `us.openai.gpt-5.4` on Runtime or `openai.gpt-5.4` on Mantle. Keep the API prefix in the model field. Mantle automatically uses `/openai/v1` for hosted GPT-5 and GPT-6 models. GPT-OSS uses `/v1` on Mantle and accepts text only.
 
-Runtime (`bedrock`) uses Converse by default for bare IDs and Chat Completions for bare OpenAI IDs. Mantle (`bedrock_mantle`) uses Chat Completions by default. Use `ZAP_BEDROCK_MANTLE_PATH=/openai/v1` for any other model that requires this prefix. The Messages API has a separate path.
+Runtime (`bedrock`) uses Converse by default for bare IDs and Chat Completions for bare OpenAI IDs. Mantle (`bedrock_mantle`) uses Chat Completions by default. Use `ZAP_BEDROCK_MANTLE_PATH=/openai/v1` for other models that require this prefix. The [GPT-OSS 20B](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-oss-20b.html) and hosted GPT routes are selected by model even when this override is set. Messages has a separate path.
 
-Invoke accepts Claude or Nova chat payloads. For other model families, select an API listed on the model card. Choose a model with tool support for coding tasks, and one that accepts images for screenshots. Bedrock builds regional AWS endpoints directly. Generic `base_url`, `api_key`, `extra_headers` and direct-provider keys are ignored.
+Invoke requires a recognizable Claude or Nova model ID, including within an ARN. For an opaque profile use Converse if the underlying model supports it. Zap budgets 128K tokens for GPT-OSS unless you override the context window. Select an image-capable model before attaching screenshots. Zap rejects GPT-OSS image input locally, including images still in conversation history.
 
-Zap processes server-sent events and binary AWS event streams as they arrive. Set `AGENT_DISABLE_STREAM=1` for a regular response. Runtime GPT-OSS can prefix the answer with a reasoning block. Zap filters that block before display and conversation replay. Responses uses `store=false` with zap's own history.
+## Gateways and network settings
+
+An explicit `base_url` in `[providers.bedrock]` or `[providers.bedrock_mantle]` selects your existing gateway with its configured credentials and headers. To use native AWS alongside that gateway, rename the gateway section and update any references to its name. Native AWS always builds its regional endpoint directly and ignores generic URL, key and header defaults.
+
+Bedrock inference honors Zap's proxy, proxy exclusions, CA bundle and request timeout. TLS verification stays enabled and redirects are disabled. A bad proxy URL or unreadable CA bundle stops the request. AWS profile credential discovery continues to use the AWS SDK.
+
+## Tool turns and history
+
+Zap displays streamed text as it arrives. Set `AGENT_DISABLE_STREAM=1` for a regular response. Zap checks the terminal event, tool IDs and arguments against the declared schemas before passing any calls to the permission system. An incomplete, filtered or malformed tool turn stops the whole batch. Converse sends `(no output)` for an empty tool result.
+
+Zap filters leading Runtime GPT-OSS reasoning wrappers before display. Native signed thinking and Responses reasoning items are retained in local conversation history for replay on the same service, region, model and API. If Zap reports incompatible reasoning state, switch back or start a fresh session. Responses uses `store=false`. Cache read and write counts are recorded when AWS supplies them.
 
 ## Verification
 
-Run offline checks with `cargo test --lib llm_client::bedrock`. To make one billable request, configure a provider, model and authentication as above, then run `cargo test --lib live_bedrock -- --ignored`. Set `BEDROCK_TEST_MODE=tool` to check a tool call or `BEDROCK_TEST_MODE=image` to send a small synthetic picture instead.
+Run offline checks with `cargo test --locked --lib bedrock`. For a live test, configure a provider, model and authentication as above, then run `cargo test --locked --lib live_bedrock -- --ignored`.
+
+The default text test and `BEDROCK_TEST_MODE=image` each make one billable request. Use `BEDROCK_TEST_MODE=tool` to check a synthetic tool call and its continuation, or `BEDROCK_TEST_MODE=empty` to exercise empty tool output on Converse. Both tool modes make two billable requests and execute no local tools.

@@ -20,6 +20,7 @@ pub(super) struct Endpoint<'a> {
 
 pub(super) struct Request {
     pub api: Api,
+    pub route: String,
     pub model: String,
     pub url: String,
     pub body: Value,
@@ -67,9 +68,8 @@ impl<'a> Endpoint<'a> {
         }
     }
 
-    pub fn prepare(&self, mut chat: Value) -> Result<Request, String> {
-        let name = chat["model"].as_str().unwrap_or("");
-        let (api, model) = match name.split_once('/') {
+    pub fn select<'m>(&self, name: &'m str) -> (Api, &'m str) {
+        match name.split_once('/') {
             Some(("invoke", id)) => (Api::Invoke, id),
             Some(("converse", id)) => (Api::Converse, id),
             Some(("messages", id)) => (Api::Messages, id),
@@ -77,7 +77,11 @@ impl<'a> Endpoint<'a> {
             Some(("chat", id)) => (Api::Chat, id),
             _ if self.mantle || name.starts_with("openai.") => (Api::Chat, name),
             _ => (Api::Converse, name),
-        };
+        }
+    }
+
+    pub fn prepare(&self, mut chat: Value) -> Result<Request, String> {
+        let (api, model) = self.select(chat["model"].as_str().unwrap_or(""));
         if model.trim().is_empty() || model == "." || model == ".." {
             return Err("Enter the Bedrock model or inference profile ID.".into());
         }
@@ -88,7 +92,25 @@ impl<'a> Endpoint<'a> {
         } else {
             format!("https://bedrock-runtime.{}.amazonaws.com", self.region)
         };
-        // Select the inference path before signing. GPT-OSS retains the configured base.
+        let route = format!("{root}/{api:?}/{model}");
+        for message in list(&chat["messages"]) {
+            if model.starts_with("openai.gpt-oss-")
+                && list(&message["content"])
+                    .iter()
+                    .any(|p| p.get("image_url").is_some())
+            {
+                return Err(
+                    "GPT-OSS is text only. Select an image-capable model or remove the image."
+                        .into(),
+                );
+            }
+            if let Some(saved) = message.get("bedrock_route") {
+                if saved != &route {
+                    return Err("This turn contains reasoning from another Bedrock model or API. Switch back or start a new session.".into());
+                }
+            }
+        }
+        // Resolve both families before signing, including after a model switch.
         let openai_url = |operation: &str| {
             let hosted = model.strip_prefix("openai.gpt-").is_some_and(|family| {
                 matches!(
@@ -96,7 +118,9 @@ impl<'a> Endpoint<'a> {
                     Some("5" | "6" | "daybreak")
                 )
             });
-            if self.mantle && hosted {
+            if self.mantle && model.starts_with("openai.gpt-oss-") {
+                format!("{root}/v1/{operation}")
+            } else if self.mantle && hosted {
                 format!("{root}/openai/v1/{operation}")
             } else {
                 format!("{}/{operation}", self.base)
@@ -107,6 +131,13 @@ impl<'a> Endpoint<'a> {
             .or_else(|| chat["max_tokens"].as_u64());
         let (url, body) = match api {
             Api::Chat => {
+                if let Some(messages) = chat["messages"].as_array_mut() {
+                    for m in messages {
+                        if let Some(obj) = m.as_object_mut() {
+                            obj.remove("bedrock_route");
+                        }
+                    }
+                }
                 chat["model"] = json!(model);
                 if let Some(obj) = chat.as_object_mut() {
                     obj.remove("max_tokens");
@@ -126,7 +157,10 @@ impl<'a> Endpoint<'a> {
                 // History is supplied by the application, not retained server-side.
                 body["store"] = json!(false);
                 if let Some(n) = budget {
-                    body["max_output_tokens"] = json!(n.max(16));
+                    if n < 16 {
+                        return Err("Responses requires at least 16 output tokens.".into());
+                    }
+                    body["max_output_tokens"] = json!(n);
                 }
                 (openai_url("responses"), body)
             }
@@ -142,8 +176,13 @@ impl<'a> Endpoint<'a> {
                     return Err("InvokeModel and Converse require Bedrock Runtime.".into());
                 }
                 let native = api == Api::Invoke;
-                let nova = model.contains("amazon.nova-");
-                if native && !nova && !model.contains("anthropic.") && !model.starts_with("arn:") {
+                let id = model.rsplit('/').next().unwrap_or_default();
+                let family = ["us.", "eu.", "apac.", "global.", "au.", "jp."]
+                    .iter()
+                    .find_map(|prefix| id.strip_prefix(prefix))
+                    .unwrap_or(id);
+                let nova = family.starts_with("amazon.nova-");
+                if native && !nova && !family.starts_with("anthropic.claude-") {
                     return Err(
                         "Use invoke/ with Claude or Nova, or choose converse/ for another family."
                             .into(),
@@ -176,6 +215,7 @@ impl<'a> Endpoint<'a> {
         };
         Ok(Request {
             api,
+            route,
             model,
             url,
             body,
@@ -186,6 +226,79 @@ impl<'a> Endpoint<'a> {
 
 fn list(value: &Value) -> &[Value] {
     value.as_array().map_or(&[], Vec::as_slice)
+}
+
+/// Keep assistant blocks ordered for native APIs. Chat requires a single
+/// assistant object with a tool_calls array instead.
+pub(super) fn history(
+    system: &str,
+    messages: &[crate::llm_client::Message],
+    api: Api,
+) -> Vec<Value> {
+    use crate::llm_client::ContentBlock::*;
+    let mut out = vec![json!({"role":"system","content":system})];
+    for m in messages {
+        let mut parts = Vec::new();
+        let mut assistant = json!({"role":"assistant","content":null});
+        let mut calls = Vec::new();
+        for block in &m.content {
+            match block {
+                ToolResult {
+                    tool_use_id,
+                    content,
+                } => {
+                    if !parts.is_empty() {
+                        out.push(json!({"role":"user","content":parts}));
+                        parts.clear();
+                    }
+                    out.push(json!({"role":"tool","tool_call_id":tool_use_id,"content":content}));
+                }
+                Image { media_type, data } => {
+                    let url = format!("data:{media_type};base64,{data}");
+                    parts.push(json!({"type":"image_url","image_url":{"url":url}}));
+                }
+                Text { text } if m.role == "user" => parts.push(json!({"type":"text","text":text})),
+                Text { text } if api == Api::Chat => {
+                    if let Value::String(s) = &mut assistant["content"] {
+                        s.push_str(text);
+                    } else {
+                        assistant["content"] = json!(text);
+                    }
+                }
+                Text { text } => out.push(json!({"role":"assistant","content":text})),
+                ToolUse { id, name, input } => {
+                    let call = json!({"id":id,"type":"function",
+                        "function":{"name":name,"arguments":input.to_string()}});
+                    if api == Api::Chat {
+                        calls.push(call);
+                    } else {
+                        out.push(json!({"role":"assistant","tool_calls":[call]}));
+                    }
+                }
+                BedrockReasoning { route, block } if api == Api::Chat => {
+                    assistant["bedrock_route"] = json!(route);
+                    assistant["reasoning_content"] = block.clone();
+                }
+                BedrockReasoning { route, block } => {
+                    out.push(
+                        json!({"role":"assistant","bedrock_route":route,"bedrock_block":block}),
+                    );
+                }
+                // Other providers' private state is not portable.
+                Thinking { .. } | Reasoning { .. } => {}
+            }
+        }
+        if !parts.is_empty() {
+            out.push(json!({"role":"user","content":parts}));
+        }
+        if m.role == "assistant" && api == Api::Chat {
+            if !calls.is_empty() {
+                assistant["tool_calls"] = json!(calls);
+            }
+            out.push(assistant);
+        }
+    }
+    out
 }
 
 fn text_of(value: &Value) -> String {
@@ -249,14 +362,30 @@ fn messages(chat: &Value, converse: bool) -> Result<Value, String> {
             }
             continue;
         }
-        let mut content = if role == "tool" {
+        let mut content = if let Some(block) = message.get("bedrock_block") {
+            vec![block.clone()]
+        } else if role == "tool" {
             let id = &message["tool_call_id"];
-            let parts = blocks(&message["content"], converse)?;
+            let mut parts = blocks(&message["content"], converse)?;
+            if converse
+                && parts
+                    .iter()
+                    .all(|p| p["text"].as_str().is_some_and(|t| t.trim().is_empty()))
+            {
+                parts = vec![json!({"text":"(no output)"})];
+            }
             vec![if converse {
                 json!({"toolResult":{"toolUseId":id, "content":parts}})
             } else {
                 json!({"type":"tool_result", "tool_use_id":id, "content":parts})
             }]
+        } else if converse
+            && role == "assistant"
+            && message["content"]
+                .as_str()
+                .is_some_and(|t| t.trim().is_empty())
+        {
+            Vec::new()
         } else {
             blocks(&message["content"], converse)?
         };
@@ -339,6 +468,10 @@ fn responses(chat: &Value) -> Result<Value, String> {
     let mut input = Vec::new();
     for m in list(&chat["messages"]) {
         let role = &m["role"];
+        if let Some(item) = m.get("bedrock_block") {
+            input.push(item.clone());
+            continue;
+        }
         if role == "tool" {
             input.push(json!({"type":"function_call_output","call_id":m["tool_call_id"],"output":text_of(&m["content"])}));
             continue;

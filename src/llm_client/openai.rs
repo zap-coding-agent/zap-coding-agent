@@ -233,9 +233,6 @@ impl OpenAiClient {
     }
 
     async fn post(&self, body_bytes: &[u8]) -> Result<reqwest::Response> {
-        if let super::CredentialProvider::Bedrock(aws) = &self.credential {
-            return aws.post(body_bytes).await;
-        }
         // Fetch the credential (static key or gcloud ADC token).
         let api_key = self.credential.get().map_err(|e| anyhow::anyhow!("{e}"))?;
 
@@ -309,7 +306,7 @@ impl OpenAiClient {
         .context("failed to reach OpenAI-compatible API")
     }
 
-    fn encode_tools(tools: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    pub(super) fn encode_tools(tools: &[serde_json::Value]) -> Vec<serde_json::Value> {
         tools
             .iter()
             .map(|t| serde_json::json!({
@@ -699,6 +696,7 @@ impl LlmProvider for OpenAiClient {
                         serde_json::json!({ "type": "image", "data": "<redacted>" }),
                     ContentBlock::Thinking { thinking, .. } =>
                         serde_json::json!({ "type": "thinking", "thinking": format!("<{} chars>", thinking.len()) }),
+                    ContentBlock::BedrockReasoning { .. } => serde_json::json!({"type":"redacted"}),
                     ContentBlock::Reasoning { content } =>
                         serde_json::json!({ "type": "reasoning", "reasoning": format!("<{} chars>", content.len()) }),
                 }).collect::<Vec<_>>(),

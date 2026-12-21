@@ -35,8 +35,9 @@ pub(super) struct AnthropicRequest<'a> {
 /// Handles the nested `source` object required for image blocks.
 fn encode_messages_anthropic(messages: &[Message]) -> Vec<serde_json::Value> {
     messages.iter().map(|msg| {
-        let content: Vec<serde_json::Value> = msg.content.iter().map(|block| {
-            match block {
+        let content: Vec<serde_json::Value> = msg.content.iter().filter_map(|block| {
+            Some(match block {
+                ContentBlock::BedrockReasoning { .. } => return None,
                 ContentBlock::Text { text } =>
                     serde_json::json!({ "type": "text", "text": text }),
 
@@ -67,7 +68,7 @@ fn encode_messages_anthropic(messages: &[Message]) -> Vec<serde_json::Value> {
                 // Reasoning blocks are DeepSeek-specific — not sent to Anthropic.
                 ContentBlock::Reasoning { .. } =>
                     serde_json::json!({ "type": "text", "text": "" }),
-            }
+            })
         }).collect();
 
         serde_json::json!({ "role": msg.role, "content": content })
@@ -483,6 +484,7 @@ impl LlmProvider for AnthropicClient {
                         serde_json::json!({ "type": "image", "data": "<redacted>" }),
                     ContentBlock::Thinking { thinking, .. } =>
                         serde_json::json!({ "type": "thinking", "thinking": format!("<{} chars>", thinking.len()) }),
+                    ContentBlock::BedrockReasoning { .. } => serde_json::json!({"type":"redacted"}),
                     ContentBlock::Reasoning { content } =>
                         serde_json::json!({ "type": "reasoning", "reasoning": format!("<{} chars>", content.len()) }),
                 }).collect::<Vec<_>>(),

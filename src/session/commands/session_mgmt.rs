@@ -63,6 +63,7 @@ fn print_conversation(messages: &[Message]) {
                     println!("  {} {}", "💭".dimmed(), preview.dimmed());
                     first = false;
                 }
+                ContentBlock::BedrockReasoning { .. } => {}
                 ContentBlock::Reasoning { content } => {
                     let preview = truncate_preview(content, 77);
                     println!("  {} {}", "🧠".dimmed(), preview.dimmed());

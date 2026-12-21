@@ -52,7 +52,7 @@ impl Session {
                 "mistral-7b-instruct".into(), "Other…".into()];
         }
 
-        let providers: Vec<ProviderDef> = vec![
+        let mut providers: Vec<ProviderDef> = vec![
             ProviderDef { slug: "lm_studio",  name: "LM Studio",                  hint: "local · OpenAI-compatible",                    kind: ProviderKind::OpenAi,    models: lm_studio_models,                                                                base_url: Some("http://localhost:1234/v1/chat/completions"),                                    needs_key: false, coming_soon: false, auth_header: None,       ready: lm_studio_ready },
             ProviderDef { slug: "ollama",     name: "Ollama",                     hint: "local · OpenAI-compatible",                    kind: ProviderKind::OpenAi,    models: vec!["llama3.2".into(), "llama3.1:70b".into(), "codellama".into(), "qwen2.5-coder".into(), "Other…".into()],        base_url: Some("http://localhost:11434/v1/chat/completions"),                                   needs_key: false, coming_soon: false, auth_header: None,       ready: ollama_ready },
             ProviderDef { slug: "anthropic",  name: "Anthropic",                  hint: "claude-fable-5 / claude-sonnet-4-6 / claude-opus-4-8", kind: ProviderKind::Anthropic, models: vec!["claude-fable-5".into(), "claude-sonnet-4-6".into(), "claude-opus-4-8".into(), "claude-haiku-4-5-20251001".into(), "Other…".into()], base_url: None,                                                                                needs_key: true,  coming_soon: false, auth_header: None,       ready: false },
@@ -80,13 +80,14 @@ impl Session {
             ProviderDef { slug: "custom",     name: "Custom (OpenAI-compatible)", hint: "any OpenAI-compatible endpoint",               kind: ProviderKind::OpenAi,    models: vec!["Other…".into()],                                                                base_url: None,                                                                                needs_key: false, coming_soon: false, auth_header: None,       ready: false },
         ];
 
+        providers.retain(|p| !config.bedrock_gateway(p.slug));
         let mut labels: Vec<String> = providers.iter().map(|p| {
             if p.coming_soon { format!("{:<26}· {}  ◷ coming 16 Jun 2026", p.name, p.hint) }
             else             { format!("{:<26}· {}", p.name, p.hint) }
         }).collect();
 
         // Append user-configured providers not already in the known list.
-        let known_slugs: std::collections::HashSet<&str> = provider_slugs().iter().copied().collect();
+        let known_slugs: std::collections::HashSet<&str> = providers.iter().map(|p| p.slug).collect();
         let user_entries: Vec<(String, String)> = {
             let mut v: Vec<(String, String)> = config.all_providers
                 .iter()
@@ -166,6 +167,17 @@ impl Session {
             new_config.provider_slug = slug.clone();
             if let Some(e) = new_config.all_providers.get_mut(slug) {
                 e.model = Some(model_input.clone());
+            }
+            if config.bedrock_gateway(slug) {
+                let gateway = &config.all_providers[slug];
+                new_config.provider = crate::config::resolve_provider_kind(slug, gateway.kind.as_deref());
+                new_config.model = model_input.clone();
+                new_config.base_url = gateway.base_url.clone();
+                new_config.api_key = gateway.api_key.clone().unwrap_or_default();
+                self.client = crate::llm_client::create_client(&new_config);
+                self.model = model_input.clone();
+                self.base_url = new_config.base_url.clone();
+                self.config = new_config.clone();
             }
             match new_config.save() {
                 Ok(_)  => println!("  {} Switched to {} · {}  {}", "✓".green(), slug.cyan().bold(), model_input.cyan(), "(saved to ~/.agent.toml)".dimmed()),

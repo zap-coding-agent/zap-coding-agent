@@ -442,12 +442,15 @@ pub(super) fn apply_provider_switch(
 ) {
     use super::app::{MsgRole, UiBlock, UiMessage};
     let mut new_config = base_config.clone();
-    let bedrock = crate::config::bedrock_models(&slug).is_some();
+    let bedrock = crate::config::bedrock_models(&slug).is_some() && base_url.is_none();
     new_config.provider = provider;
     new_config.provider_slug = slug.clone();
     new_config.model = model.clone();
     new_config.base_url = base_url.clone();
     new_config.api_key = api_key.clone().unwrap_or_default();
+    if base_config.bedrock_gateway(&slug) && api_key.is_none() {
+        new_config.api_key = base_config.all_providers[&slug].api_key.clone().unwrap_or_default();
+    }
     let context_window = crate::config::default_context_window_for_provider(
         &slug,
         Some(kind_str),
