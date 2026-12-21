@@ -1,6 +1,19 @@
 use super::*;
 use std::collections::HashMap;
 
+#[cfg(not(feature = "bedrock"))]
+#[test]
+fn native_bedrock_is_unavailable_without_the_feature() {
+    for slug in ["bedrock", "bedrock_mantle"] {
+        let saved = format!("[providers.{slug}]\nmodel = 'chat/openai.gpt-oss-20b'");
+        let other = Config::from_file(Some("openai"), toml::from_str(&saved).unwrap()).unwrap();
+        assert!(!other.provider_available(slug));
+        assert!(other.provider_available("openai"));
+        let err = Config::from_file(Some(slug), toml::from_str(&saved).unwrap()).unwrap_err();
+        assert!(err.to_string().contains("--features bedrock"));
+    }
+}
+
 #[tokio::test]
 async fn bedrock_gateway_survives_save_and_reload() {
     use axum::{http::HeaderMap, routing::post, Json, Router};
@@ -29,6 +42,7 @@ async fn bedrock_gateway_survives_save_and_reload() {
         for _ in 0..2 {
             let mut cfg = Config::from_file(Some(slug), file).unwrap();
             assert!(cfg.bedrock_gateway(slug));
+            assert!(cfg.provider_available(slug));
             assert!(!cfg.native_bedrock());
             assert_eq!(cfg.base_url.as_deref(), Some(url.as_str()));
             assert_eq!(cfg.api_key, "fixture");

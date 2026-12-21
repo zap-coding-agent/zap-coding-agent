@@ -1,5 +1,6 @@
 pub mod anthropic;
 pub mod auth;
+#[cfg(feature = "bedrock")]
 mod bedrock;
 pub mod claude_code;
 pub mod codex;
@@ -213,6 +214,20 @@ pub trait LlmProvider: Send + Sync {
 
 // ── Factory ───────────────────────────────────────────────────────────────────
 
+// Library callers can construct Config directly, bypassing Config::load.
+#[cfg(not(feature = "bedrock"))]
+struct BedrockDisabled;
+
+#[cfg(not(feature = "bedrock"))]
+#[async_trait]
+impl LlmProvider for BedrockDisabled {
+    async fn send(
+        &self, _: &str, _: &[Message], _: &[serde_json::Value], _: Option<BeforeOutput>, _: u32,
+    ) -> Result<ApiResponse> {
+        anyhow::bail!(crate::config::BEDROCK_DISABLED)
+    }
+}
+
 pub fn create_client(config: &Config) -> Box<dyn LlmProvider> {
     let suppress = config.output_format == OutputFormat::Json;
 
@@ -227,7 +242,10 @@ pub fn create_client(config: &Config) -> Box<dyn LlmProvider> {
     }
 
     if config.native_bedrock() {
+        #[cfg(feature = "bedrock")]
         return Box::new(bedrock::Bedrock::new(config));
+        #[cfg(not(feature = "bedrock"))]
+        return Box::new(BedrockDisabled);
     }
 
     // Look up the active provider entry for credential_method and auth_header.

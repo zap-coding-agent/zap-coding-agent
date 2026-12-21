@@ -306,6 +306,10 @@ pub(crate) fn resolve_provider_kind(provider_slug: &str, entry_kind: Option<&str
     }
 }
 
+#[cfg(not(feature = "bedrock"))]
+pub(crate) const BEDROCK_DISABLED: &str =
+    "Native Amazon Bedrock requires the bedrock feature. Rebuild with cargo build --release --features bedrock.";
+
 pub fn bedrock_models(slug: &str) -> Option<&'static [&'static str]> {
     match slug {
         "bedrock" => Some(&[
@@ -338,6 +342,11 @@ impl Config {
     pub fn bedrock_gateway(&self, slug: &str) -> bool {
         bedrock_models(slug).is_some()
             && self.all_providers.get(slug).is_some_and(|entry| entry.base_url.is_some())
+    }
+
+    /// Keep saved native entries out of the custom gateway list in builds without AWS.
+    pub(crate) fn provider_available(&self, slug: &str) -> bool {
+        cfg!(feature = "bedrock") || bedrock_models(slug).is_none() || self.bedrock_gateway(slug)
     }
 
     pub fn bedrock_gpt_oss(&self) -> bool {
@@ -387,6 +396,10 @@ impl Config {
 
         let native = bedrock_models(&provider_slug)
             .filter(|_| active_entry.and_then(|e| e.base_url.as_ref()).is_none());
+        #[cfg(not(feature = "bedrock"))]
+        if native.is_some() {
+            anyhow::bail!(BEDROCK_DISABLED);
+        }
         let (provider, api_key, model, base_url) = if let Some(models) = native {
             // AWS credentials are resolved at request time. Never inherit a
             // direct-provider key, model or gateway from the legacy settings.

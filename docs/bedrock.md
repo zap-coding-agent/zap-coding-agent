@@ -1,5 +1,14 @@
 # Amazon Bedrock
 
+GitHub release builds enable native Bedrock support. When building from source, opt in with the `bedrock` Cargo feature.
+
+```sh
+cargo build --locked --release --features bedrock
+./target/release/zap
+```
+
+The default Cargo build excludes the AWS SDK and hides both native providers. Selecting either through saved settings or `AGENT_PROVIDER` reports the required build flag before sending a request. Existing HTTP gateways with their own `base_url` work with either build.
+
 Choose **Amazon Bedrock Runtime** or **Amazon Bedrock Mantle** in `/provider`. The CLI and TUI list an example for every API. You can also set `AGENT_PROVIDER` and `AGENT_MODEL` before launching zap.
 
 ## Credentials
@@ -58,6 +67,6 @@ Zap filters leading Runtime GPT-OSS reasoning wrappers before display. Native si
 
 ## Verification
 
-Run offline checks with `cargo test --locked --lib bedrock`. For a live test, configure a provider, model and authentication as above, then run `cargo test --locked --lib live_bedrock -- --ignored`.
+Run `cargo test --locked --lib bedrock` to check the default build and `cargo test --locked --features bedrock --lib bedrock` to exercise the native provider. For a live test, configure a provider, model and authentication as above, then run `cargo test --locked --features bedrock --lib live_bedrock -- --ignored`.
 
 The default text test and `BEDROCK_TEST_MODE=image` each make one billable request. Use `BEDROCK_TEST_MODE=tool` to check a synthetic tool call and its continuation, or `BEDROCK_TEST_MODE=empty` to exercise empty tool output on Converse. Both tool modes make two billable requests and execute no local tools.

@@ -15,13 +15,23 @@ categories = ["command-line-utilities", "development-tools"]
 name = "zap"
 path = "src/main.rs"
 
+[features]
+default = []
+bedrock = [
+    "dep:aws-config",
+    "dep:aws-credential-types",
+    "dep:aws-sigv4",
+    "dep:aws-smithy-eventstream",
+    "dep:jsonschema",
+    "dep:percent-encoding",
+]
+
 [dependencies]
 tokio = { version = "1", features = ["full"] }
 clap = { version = "4", features = ["derive"] }
 reqwest = { version = "0.12", features = ["json", "stream", "blocking"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-jsonschema = { version = "0.67", default-features = false }
 anyhow = "1"
 thiserror = "1"
 tracing = "0.1"
@@ -63,9 +73,11 @@ axum = { version = "0.7", features = ["ws"] }
 futures-util = "0.3"
 tempfile = "3"
 agent-client-protocol = "2.2"
-aws-config = "1"
-aws-credential-types = "1"
-aws-smithy-eventstream = "0.61"
-percent-encoding = "2"
-aws-sigv4 = "1"
-http = "1"
+
+# Native Bedrock Runtime and Mantle
+aws-config = { version = "1", optional = true }
+aws-credential-types = { version = "1", optional = true }
+aws-sigv4 = { version = "1", optional = true }
+aws-smithy-eventstream = { version = "0.61", optional = true }
+jsonschema = { version = "0.67", default-features = false, optional = true }
+percent-encoding = { version = "2", optional = true }

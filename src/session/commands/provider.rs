@@ -8,7 +8,10 @@ use super::super::Session;
 pub fn provider_slugs() -> Vec<&'static str> {
     vec![
         "lm_studio", "ollama", "anthropic", "claude_code", "codex",
-        "bedrock", "bedrock_mantle",
+        #[cfg(feature = "bedrock")]
+        "bedrock",
+        #[cfg(feature = "bedrock")]
+        "bedrock_mantle",
         "openai", "gemini", "deepseek", "groq", "mistral",
         "xai", "together", "perplexity", "cohere",
         "openrouter", "kimi", "zhipu", "qwen", "fireworks", "cerebras", "opencode_zen", "yolo-auto", "custom",
@@ -80,7 +83,7 @@ impl Session {
             ProviderDef { slug: "custom",     name: "Custom (OpenAI-compatible)", hint: "any OpenAI-compatible endpoint",               kind: ProviderKind::OpenAi,    models: vec!["Other…".into()],                                                                base_url: None,                                                                                needs_key: false, coming_soon: false, auth_header: None,       ready: false },
         ];
 
-        providers.retain(|p| !config.bedrock_gateway(p.slug));
+        providers.retain(|p| config.provider_available(p.slug) && !config.bedrock_gateway(p.slug));
         let mut labels: Vec<String> = providers.iter().map(|p| {
             if p.coming_soon { format!("{:<26}· {}  ◷ coming 16 Jun 2026", p.name, p.hint) }
             else             { format!("{:<26}· {}", p.name, p.hint) }
@@ -91,7 +94,7 @@ impl Session {
         let user_entries: Vec<(String, String)> = {
             let mut v: Vec<(String, String)> = config.all_providers
                 .iter()
-                .filter(|(slug, _)| !known_slugs.contains(slug.as_str()))
+                .filter(|(slug, _)| !known_slugs.contains(slug.as_str()) && config.provider_available(slug))
                 .map(|(slug, entry)| {
                     let model = entry.model.as_deref().unwrap_or("?");
                     let base = entry.base_url.as_deref()

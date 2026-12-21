@@ -70,14 +70,30 @@ fn codex_after_claude_code() {
 fn all_expected_providers_present() {
     let slugs = provider_slugs();
     for expected in &["lm_studio", "ollama", "anthropic", "claude_code", "codex",
-                      "bedrock", "bedrock_mantle",
                       "openai", "gemini", "deepseek", "groq", "mistral",
                       "xai", "together", "perplexity", "cohere",
                       "openrouter", "kimi", "zhipu", "qwen", "fireworks", "cerebras",
                       "opencode_zen", "yolo-auto", "custom"] {
         assert!(slugs.contains(expected), "provider '{}' missing from list", expected);
     }
-    assert_eq!(slugs.len(), 25, "expected 25 providers, got {}", slugs.len());
+    for slug in ["bedrock", "bedrock_mantle"] {
+        assert_eq!(slugs.contains(&slug), cfg!(feature = "bedrock"), "{slug}");
+    }
+    assert_eq!(slugs.len(), if cfg!(feature = "bedrock") { 25 } else { 23 });
+}
+
+#[cfg(not(feature = "bedrock"))]
+#[tokio::test]
+async fn native_bedrock_requires_opt_in_even_for_direct_clients() {
+    use zap_coding_agent::llm_client::{create_client, Message};
+
+    for slug in ["bedrock", "bedrock_mantle"] {
+        let config = minimal_config(slug, "chat/openai.gpt-oss-20b");
+        let error = create_client(&config)
+            .send("test", &[Message::user_text("hello")], &[], None, 0)
+            .await.unwrap_err();
+        assert!(error.to_string().contains("--features bedrock"));
+    }
 }
 
 // Both scenarios live in one test (rather than two `#[test]` fns) because
