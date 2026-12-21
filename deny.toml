@@ -19,6 +19,10 @@ ignore = [
     # bundled binary syntax dumps (trusted, compile-time data — not attacker
     # input). No safe upgrade; revisit when syntect moves off bincode 1.
     "RUSTSEC-2025-0141",
+    # chrono is unmaintained (all versions; no safe upgrade). Used directly for
+    # timestamps/formatting across ~50 call sites — no known vulnerability.
+    # Revisit by migrating to jiff or time.
+    "RUSTSEC-2026-0543",
 ]
 
 [bans]

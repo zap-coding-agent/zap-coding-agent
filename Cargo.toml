@@ -1,6 +1,6 @@
 [package]
 name = "zap-coding-agent"
-version = "0.16.3"
+version = "0.16.4"
 edition = "2021"
 description = "Skill-first AI coding agent in Rust. Injects only the context your task needs — no prompt bloat. Single binary, no runtime."
 homepage = "https://zap.justpush.cloud"
@@ -38,7 +38,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
 async-trait = "0.1"
 chrono = { version = "0.4", features = ["serde"] }
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 futures = "0.3"
 bytes = "1"
 toml = { version = "0.8", features = ["parse"] }
@@ -50,7 +50,7 @@ base64 = "0.22"
 getrandom = "0.2"
 rustyline = { version = "14", features = ["derive"] }
 inquire  = "0.9"
-serde_yaml = "0.9"
+serde_norway = "0.9"
 glob = "0.3"
 tree-sitter = "0.20"
 tree-sitter-rust = "=0.20.0"
@@ -65,7 +65,6 @@ crossterm = { version = "0.28", features = ["event-stream"] }
 syntect = { version = "5.2", default-features = false, features = ["default-syntaxes", "default-themes", "regex-onig"] }
 pulldown-cmark = "0.9"
 libc = "0.2"
-git2 = "0.21.0"
 regex = "1"
 async-lsp = { version = "0.2", features = ["stdio", "tracing", "client-monitor"] }
 tokio-util = { version = "0.7", features = ["compat"] }

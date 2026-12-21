@@ -165,11 +165,10 @@ pub fn parse_markdown(text: &str) -> Vec<Line<'static>> {
                 // Inline code: space-padded for visual breathing room
                 current_line.push(Span::styled(format!(" {} ", c), code));
             }
-            Event::SoftBreak | Event::HardBreak => {
-                if !current_line.is_empty() {
+            Event::SoftBreak | Event::HardBreak
+                if !current_line.is_empty() => {
                     lines.push(Line::from(std::mem::take(&mut current_line)));
                 }
-            }
             _ => {}
         }
     }

@@ -313,7 +313,7 @@ impl Session {
                     msgs.push(Message::user_text(format!(
                         "[Context from earlier in this session — turns that slid off the \
                          context window]\n\n{}",
-                        &self.dropped_summary
+                        self.dropped_summary
                     )));
                     msgs.push(Message {
                         role:    "assistant".to_string(),

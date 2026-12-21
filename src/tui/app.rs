@@ -685,7 +685,7 @@ impl App {
     /// Finalise the current streaming turn: parse accumulated text for code fences,
     /// preserve interleaving with tool calls, push a completed UiMessage.
     pub fn finalize_turn(&mut self) {
-        let blocks_in: Vec<StreamingBlock> = self.streaming_blocks.drain(..).collect();
+        let blocks_in: Vec<StreamingBlock> = std::mem::take(&mut self.streaming_blocks);
         if blocks_in.is_empty() { return; }
 
         let mut blocks_out: Vec<UiBlock> = Vec::new();

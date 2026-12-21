@@ -69,7 +69,7 @@ pub(super) fn draw_context_viewer(frame: &mut Frame, app: &App, area: Rect) {
 
     let detail_title = if let Some(t) = viewer.turns.get(viewer.selected) {
         let cumul: usize = viewer.turns[..=viewer.selected].iter().map(|x| x.tokens_est).sum();
-        let cumul_pct = if viewer.limit_tokens > 0 { (cumul * 100) / viewer.limit_tokens } else { 0 }.min(100);
+        let cumul_pct = (cumul * 100).checked_div(viewer.limit_tokens).unwrap_or(0).min(100);
         format!(" Detail  {} this  (prev + this = {}  {}% of limit) ", fmt_tokens(t.tokens_est), fmt_tokens(cumul), cumul_pct)
     } else {
         " Detail ".to_string()
@@ -96,9 +96,7 @@ pub(super) fn draw_context_viewer(frame: &mut Frame, app: &App, area: Rect) {
     } else if viewer.confirm_drop {
         let turn_num = viewer.selected + 1;
         let tok = viewer.turns.get(viewer.selected).map(|t| fmt_tokens(t.tokens_est)).unwrap_or_default();
-        let pct = viewer.turns.get(viewer.selected).and_then(|t| {
-            if viewer.total_tokens > 0 { Some((t.tokens_est * 100) / viewer.total_tokens) } else { None }
-        }).unwrap_or(0);
+        let pct = viewer.turns.get(viewer.selected).and_then(|t| (t.tokens_est * 100).checked_div(viewer.total_tokens)).unwrap_or(0);
         Span::styled(
             format!("  ⚠  Drop Turn {turn_num} ({tok}, {pct}% of context)? [Enter] confirm   [Esc] cancel"),
             Style::default().fg(Color::Red).bold(),
@@ -146,9 +144,9 @@ fn draw_turn_list(frame: &mut Frame, viewer: &ContextViewerState, area: Rect) {
         let is_sel = i == viewer.selected;
         let tok_label = fmt_tokens(turn.tokens_est);
         // own%: this turn's share of total stored history
-        let own_pct = if viewer.total_tokens > 0 { (turn.tokens_est * 100) / viewer.total_tokens } else { 0 };
+        let own_pct = (turn.tokens_est * 100).checked_div(viewer.total_tokens).unwrap_or(0);
         // cum%: running total as % of the model's context limit (always grows turn-by-turn)
-        let cum_pct = if viewer.limit_tokens > 0 { (cumulative[i] * 100) / viewer.limit_tokens } else { 0 }.min(100);
+        let cum_pct = (cumulative[i] * 100).checked_div(viewer.limit_tokens).unwrap_or(0).min(100);
 
         let (win_sym, win_style) = if turn.in_window {
             ("▓", Style::default().fg(Color::Green))

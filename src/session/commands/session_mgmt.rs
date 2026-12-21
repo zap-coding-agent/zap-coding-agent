@@ -130,7 +130,7 @@ impl Session {
             let mut v = Vec::with_capacity(self.messages.len() + 2);
             v.push(Message::user_text(format!(
                 "[Earlier session context — turns that slid off the window before now]\n\n{}",
-                &self.dropped_summary
+                self.dropped_summary
             )));
             v.push(Message {
                 role:    "assistant".to_string(),

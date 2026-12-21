@@ -18,9 +18,9 @@ impl Session {
         let folder_labels: Vec<String> = task_files.iter().map(|tf| {
             let done  = tf.done_count();
             let total = tf.tasks.len();
-            let bar   = if total == 0 { String::new() } else {
-                let filled = (done * 10) / total;
-                format!("[{}{}]", "█".repeat(filled), "░".repeat(10 - filled))
+            let bar   = match (done * 10).checked_div(total) {
+                None => String::new(),
+                Some(filled) => format!("[{}{}]", "█".repeat(filled), "░".repeat(10 - filled)),
             };
             format!("{:<40} {}/{} done  {}  {}",
                 tf.folder,

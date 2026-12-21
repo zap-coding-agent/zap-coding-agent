@@ -88,7 +88,7 @@ pub fn load_workflow(name: &str) -> Result<Workflow> {
 fn parse_workflow_file(path: &Path) -> Result<Workflow> {
     let raw = std::fs::read_to_string(path)
         .with_context(|| format!("workflow: cannot read {:?}", path))?;
-    serde_yaml::from_str(&raw)
+    serde_norway::from_str(&raw)
         .with_context(|| format!("workflow: cannot parse {:?}", path))
 }
 

@@ -403,7 +403,7 @@ pub fn global_file_line_counts() -> Vec<(String, usize, usize)> {
             Some((short, sym_count, line_count))
         })
         .collect();
-    result.sort_by(|a, b| b.2.cmp(&a.2));
+    result.sort_by_key(|a| std::cmp::Reverse(a.2));
     result
 }
 
