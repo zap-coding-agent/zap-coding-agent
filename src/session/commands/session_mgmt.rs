@@ -98,9 +98,9 @@ impl Session {
         println!("  {} Permission mode set to {}", "✓".green(), arg.trim().cyan().bold());
     }
 
-    pub fn cmd_model(&mut self, name: &str, config: &Config) {
+    pub fn cmd_model(&mut self, name: &str, _config: &Config) {
         self.model = name.to_string();
-        let mut new_config = config.clone();
+        let mut new_config = self.config.clone();
         new_config.model   = name.to_string();
         self.client = crate::llm_client::create_client(&new_config);
         println!("  {} Switched to {}", "✓".green(), name.cyan().bold());

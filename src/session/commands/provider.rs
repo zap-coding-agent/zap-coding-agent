@@ -1,7 +1,8 @@
 use colored::Colorize;
 use inquire::{Select, Text};
-use crate::config::{Config, Provider};
+use crate::config::Provider;
 use super::super::Session;
+use crate::llm_client::unbound;
 
 /// Returns the ordered list of provider slugs shown in /provider.
 /// Used by tests to assert all expected providers are registered.
@@ -14,12 +15,24 @@ pub fn provider_slugs() -> Vec<&'static str> {
         "bedrock_mantle",
         "openai", "gemini", "deepseek", "groq", "mistral",
         "xai", "together", "perplexity", "cohere",
-        "openrouter", "kimi", "zhipu", "qwen", "fireworks", "cerebras", "opencode_zen", "yolo-auto", "custom",
+        unbound::SLUG, "openrouter", "kimi", "zhipu", "qwen", "fireworks", "cerebras", "opencode_zen", "yolo-auto", "custom",
     ]
 }
 
 impl Session {
-    pub fn cmd_provider(&mut self, config: &Config) {
+    pub(crate) fn switch_unbound(&mut self, model: &str, context: Option<usize>) -> anyhow::Result<()> {
+        let mut config = self.config.clone();
+        config.select_unbound(model, context);
+        config.save()?;
+        self.client = crate::llm_client::create_client(&config);
+        self.model = config.model.clone();
+        self.base_url = config.base_url.clone();
+        self.config = config;
+        Ok(())
+    }
+
+    pub async fn cmd_provider(&mut self) {
+        let config = &self.config;
         #[derive(Clone)]
         struct ProviderDef {
             slug:        &'static str,
@@ -72,6 +85,9 @@ impl Session {
             ProviderDef { slug: "together",   name: "Together AI",                hint: "Llama / Qwen / Mistral open models",           kind: ProviderKind::OpenAi,    models: vec!["meta-llama/Llama-3-70b-chat-hf".into(), "Qwen/Qwen2.5-72B-Instruct-Turbo".into(), "Other…".into()], base_url: Some("https://api.together.xyz/v1/chat/completions"),                                needs_key: true,  coming_soon: false, auth_header: None,       ready: false },
             ProviderDef { slug: "perplexity", name: "Perplexity",                 hint: "sonar-pro · web-grounded answers",             kind: ProviderKind::OpenAi,    models: vec!["sonar-pro".into(), "sonar".into(), "sonar-reasoning".into(), "Other…".into()],    base_url: Some("https://api.perplexity.ai/chat/completions"),                                  needs_key: true,  coming_soon: false, auth_header: None,       ready: false },
             ProviderDef { slug: "cohere",     name: "Cohere",                     hint: "command-a-03-2025 / command-r7b",               kind: ProviderKind::OpenAi,    models: vec!["command-a-03-2025".into(), "command-r7b-12-2024".into(), "command-r-08-2024".into(), "Other…".into()], base_url: Some("https://api.cohere.ai/compatibility/v1/chat/completions"),                    needs_key: true,  coming_soon: false, auth_header: None,       ready: false },
+            ProviderDef { slug: unbound::SLUG, name: "Unbound AI", hint: unbound::KEY_ENV,
+                kind: ProviderKind::OpenAi, models: vec![], base_url: Some(unbound::BASE_URL),
+                needs_key: false, coming_soon: false, auth_header: None, ready: unbound::key().is_some() },
             ProviderDef { slug: "openrouter", name: "OpenRouter",                 hint: "200+ models — Claude, GPT, Gemini, Llama…",   kind: ProviderKind::OpenAi,    models: vec!["anthropic/claude-opus-4.8".into(), "anthropic/claude-sonnet-4.6".into(), "openai/gpt-4.1".into(), "openai/gpt-4.1-mini".into(), "meta-llama/llama-4-maverick".into(), "meta-llama/llama-3.3-70b-instruct:free".into(), "google/gemini-2.5-pro".into(), "google/gemini-2.5-flash".into(), "deepseek/deepseek-r1".into(), "deepseek/deepseek-chat".into(), "qwen/qwen3-235b-a22b".into(), "mistralai/mistral-large-2512".into(), "x-ai/grok-4.20".into(), "Other…".into()], base_url: Some("https://openrouter.ai/api/v1/chat/completions"),          needs_key: true,  coming_soon: false, auth_header: None,       ready: false },
             ProviderDef { slug: "kimi",       name: "Kimi (Moonshot AI)",         hint: "moonshot-v1 · long context up to 128k",       kind: ProviderKind::OpenAi,    models: vec!["moonshot-v1-128k".into(), "moonshot-v1-32k".into(), "moonshot-v1-8k".into(), "Other…".into()], base_url: Some("https://api.moonshot.cn/v1/chat/completions"),             needs_key: true,  coming_soon: false, auth_header: None,       ready: false },
             ProviderDef { slug: "zhipu",      name: "Zhipu AI (GLM)",             hint: "glm-4-flash free · glm-4-plus / glm-z1",      kind: ProviderKind::OpenAi,    models: vec!["glm-4-flash".into(), "glm-4-air".into(), "glm-4-plus".into(), "glm-z1-flash".into(), "glm-z1-air".into(), "Other…".into()], base_url: Some("https://open.bigmodel.cn/api/paas/v4/chat/completions"), needs_key: true,  coming_soon: false, auth_header: None,       ready: false },
@@ -190,6 +206,23 @@ impl Session {
         }
 
         let def = &providers[idx];
+
+        if def.slug == unbound::SLUG {
+            let catalog = match unbound::models().await {
+                Ok(models) => models,
+                Err(e) => { println!("  {} {e}", "✗".red()); return; }
+            };
+            let choices = catalog.keys().cloned().collect();
+            if let Ok(Some(model)) = Select::new("Model:", choices)
+                .with_render_config(cfg).with_page_size(10).prompt_skippable()
+            {
+                match self.switch_unbound(&model, catalog[&model]) {
+                    Ok(()) => println!("  {} Switched to Unbound AI · {model}", "✓".green()),
+                    Err(e) => println!("  {} Could not save provider: {e}", "✗".red()),
+                }
+            }
+            return;
+        }
 
         if def.coming_soon {
             println!();
@@ -318,6 +351,16 @@ impl Session {
     }
 
     pub async fn cmd_models(&self) {
+        if self.config.provider_slug == unbound::SLUG {
+            match unbound::models().await {
+                Ok(models) => for id in models.keys() {
+                    let marker = if id == &self.model { " ◀ active" } else { "" };
+                    println!("  · {id}{marker}");
+                },
+                Err(e) => println!("  {} {e}", "✗".red()),
+            }
+            return;
+        }
         let url = match &self.base_url {
             Some(b) => {
                 let b = b.trim_end_matches('/');
