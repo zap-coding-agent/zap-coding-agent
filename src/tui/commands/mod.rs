@@ -158,7 +158,7 @@ fn is_builtin_command(name: &str) -> bool {
 pub fn handle_inline(
     session: &mut Session,
     input: &str,
-    config: &Config,
+    _config: &Config,
 ) -> Option<String> {
     let parts: Vec<&str> = input.splitn(2, ' ').collect();
     let cmd  = parts[0];
@@ -178,7 +178,7 @@ pub fn handle_inline(
         }
         "/model" if !arg.is_empty() => {
             session.model = arg.to_string();
-            let mut nc = config.clone();
+            let mut nc = session.config.clone();
             nc.model = arg.to_string();
             session.client = crate::llm_client::create_client(&nc);
             Some(format!("Model switched to: {}", arg))
