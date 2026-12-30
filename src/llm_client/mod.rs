@@ -9,6 +9,7 @@ pub mod credentials;
 pub mod mock;
 pub mod openai;
 pub mod tool_parsing;
+pub(crate) mod unbound;
 pub mod url_utils;
 
 use anyhow::Result;
@@ -246,6 +247,11 @@ pub fn create_client(config: &Config) -> Box<dyn LlmProvider> {
         return Box::new(bedrock::Bedrock::new(config));
         #[cfg(not(feature = "bedrock"))]
         return Box::new(BedrockDisabled);
+    }
+
+    // Resolve the environment credential only for the fixed Unbound endpoint.
+    if config.provider_slug == unbound::SLUG {
+        return Box::new(OpenAiClient::unbound(config.model.clone(), suppress, config.disable_stream));
     }
 
     // Look up the active provider entry for credential_method and auth_header.

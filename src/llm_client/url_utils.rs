@@ -39,6 +39,22 @@ pub fn fetch_openai_compatible_models_with_auth(
     api_key: Option<&str>,
     extra_headers: &std::collections::HashMap<String, String>,
 ) -> Vec<String> {
+    // Both pickers probe local servers before showing any providers. A blocking
+    // reqwest client must be created and dropped outside the TUI's Tokio runtime.
+    if tokio::runtime::Handle::try_current().is_ok() {
+        return std::thread::scope(|scope| {
+            scope.spawn(|| fetch_models_blocking(base_url, api_key, extra_headers))
+                .join().unwrap_or_default()
+        });
+    }
+    fetch_models_blocking(base_url, api_key, extra_headers)
+}
+
+fn fetch_models_blocking(
+    base_url: &str,
+    api_key: Option<&str>,
+    extra_headers: &std::collections::HashMap<String, String>,
+) -> Vec<String> {
     let base = base_url
         .trim_end_matches('/')
         .strip_suffix("/chat/completions")
