@@ -109,7 +109,7 @@ pub async fn run(session: &mut Session, cwd: &mut PathBuf, input: &str, out: &mu
             Next::Done
         }
         ("/model", "") => {
-            out(&models(session));
+            out(&models(session).await);
             Next::Done
         }
         ("/sessions", _) => {
@@ -226,7 +226,14 @@ fn provider(session: &mut Session, arg: &str) -> String {
     format!("✓ Switched to `{slug}` · `{}`{saved}", session.model)
 }
 
-fn models(session: &Session) -> String {
+async fn models(session: &Session) -> String {
+    if session.config.provider_slug == crate::llm_client::unbound::SLUG {
+        return match crate::llm_client::unbound::models().await {
+            Ok(catalog) => format!("**Current model:** `{}` (Unbound AI)\n\n{}", session.model,
+                catalog.keys().map(|id| format!("- `{id}`")).collect::<Vec<_>>().join("\n")),
+            Err(e) => e.to_string(),
+        };
+    }
     // Fetches the provider's live list with a blocking HTTP client, which
     // tokio only tolerates inside `block_in_place`.
     let models = tokio::task::block_in_place(|| {
