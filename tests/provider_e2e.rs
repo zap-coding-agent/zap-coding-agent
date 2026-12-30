@@ -72,14 +72,14 @@ fn all_expected_providers_present() {
     for expected in &["lm_studio", "ollama", "anthropic", "claude_code", "codex",
                       "openai", "gemini", "deepseek", "groq", "mistral",
                       "xai", "together", "perplexity", "cohere",
-                      "openrouter", "kimi", "zhipu", "qwen", "fireworks", "cerebras",
+                      "openrouter", "unbound", "kimi", "zhipu", "qwen", "fireworks", "cerebras",
                       "opencode_zen", "yolo-auto", "custom"] {
         assert!(slugs.contains(expected), "provider '{}' missing from list", expected);
     }
     for slug in ["bedrock", "bedrock_mantle"] {
         assert_eq!(slugs.contains(&slug), cfg!(feature = "bedrock"), "{slug}");
     }
-    assert_eq!(slugs.len(), if cfg!(feature = "bedrock") { 25 } else { 23 });
+    assert_eq!(slugs.len(), if cfg!(feature = "bedrock") { 26 } else { 24 });
 }
 
 #[cfg(not(feature = "bedrock"))]
