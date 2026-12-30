@@ -1,3 +1,4 @@
+use crate::llm_client::unbound;
 use anyhow::Result;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -40,7 +41,7 @@ pub enum Provider {
 /// context   = 1000000        # context window in tokens
 /// output    = 128000         # max output tokens
 /// ```
-#[derive(Debug, Clone, Deserialize, Default, PartialEq)]
+#[derive(Debug, Clone, Deserialize, serde::Serialize, Default, PartialEq)]
 pub struct ModelEntry {
     /// Human-readable display name shown in pickers (optional).
     pub name:      Option<String>,
@@ -54,7 +55,7 @@ pub struct ModelEntry {
 }
 
 /// Per-provider settings stored in the `[providers.<slug>]` TOML table.
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Deserialize, serde::Serialize, Default)]
 pub struct ProviderEntry {
     /// Wire protocol: "anthropic" or "openai" (OpenAI-compatible).
     pub kind:     Option<String>,
@@ -334,6 +335,24 @@ pub fn bedrock_choices(slug: &str) -> Vec<String> {
 }
 
 impl Config {
+    pub(crate) fn select_unbound(&mut self, model: &str, context: Option<usize>) {
+        self.provider_slug = unbound::SLUG.into();
+        self.provider = Provider::OpenAi;
+        self.model = model.into();
+        self.api_key.clear();
+        self.base_url = Some(unbound::BASE_URL.into());
+        let mut entry = ProviderEntry {
+            kind: Some("openai".into()),
+            model: Some(self.model.clone()),
+            base_url: self.base_url.clone(),
+            ..Default::default()
+        };
+        if context.is_some() {
+            entry.models.insert(self.model.clone(), ModelEntry { context, ..Default::default() });
+        }
+        self.all_providers.insert(self.provider_slug.clone(), entry);
+    }
+
     /// A named gateway with its own endpoint predates the native provider slugs.
     pub fn native_bedrock(&self) -> bool {
         self.base_url.is_none() && bedrock_models(&self.provider_slug).is_some()
@@ -356,6 +375,9 @@ impl Config {
     /// True when the user has never set up a provider: nothing in
     /// `~/.agent.toml` and no API-key env vars. Drives first-run onboarding.
     pub fn no_provider_configured(&self) -> bool {
+        if self.provider_slug == unbound::SLUG {
+            return self.model.is_empty();
+        }
         bedrock_models(&self.provider_slug).is_none()
             && self.all_providers.is_empty()
             && self.api_key.is_empty()
@@ -400,7 +422,13 @@ impl Config {
         if native.is_some() {
             anyhow::bail!(BEDROCK_DISABLED);
         }
-        let (provider, api_key, model, base_url) = if let Some(models) = native {
+        let (provider, api_key, model, base_url) = if provider_slug == unbound::SLUG {
+            // A provider switch must never inherit another service's endpoint or key.
+            let model = env::var("AGENT_MODEL").ok()
+                .or_else(|| active_entry.and_then(|e| e.model.clone()))
+                .unwrap_or_default();
+            (Provider::OpenAi, String::new(), model, Some(unbound::BASE_URL.into()))
+        } else if let Some(models) = native {
             // AWS credentials are resolved at request time. Never inherit a
             // direct-provider key, model or gateway from the legacy settings.
             let model = env::var("AGENT_MODEL").ok()
@@ -532,6 +560,22 @@ impl Config {
 
     /// Write config to an arbitrary path (used directly in tests).
     pub(crate) fn save_to(&self, path: &std::path::Path) -> Result<()> {
+        // Preserve project restrictions (disabled_tools, allowed_paths, etc.) and
+        // unrelated providers when saving a native Unbound selection.
+        if self.provider_slug == unbound::SLUG && path.try_exists()? {
+            let mut file: toml::Table = toml::from_str(&std::fs::read_to_string(path)?)?;
+            file.insert("provider".into(), unbound::SLUG.into());
+            let providers = file.entry("providers").or_insert_with(|| toml::Table::new().into())
+                .as_table_mut().ok_or_else(|| anyhow::anyhow!("Invalid providers table"))?;
+            if let Some(entry) = self.all_providers.get(unbound::SLUG) {
+                providers.insert(unbound::SLUG.into(), toml::Value::try_from(entry)?);
+            }
+            let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(std::path::Path::new(".")))?;
+            tmp.write_all(toml::to_string_pretty(&file)?.as_bytes())?;
+            tmp.persist(path)?;
+            return Ok(());
+        }
+
         let pm_str = match self.permission_mode {
             PermissionMode::Ask  => "ask",
             PermissionMode::Auto => "auto",

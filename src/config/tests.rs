@@ -491,3 +491,36 @@ fn config_path_prefers_project_local_agent_toml() {
     std::env::set_current_dir(prev).unwrap();
     assert_eq!(resolved, expected);
 }
+
+#[test]
+fn unbound_round_trip_preserves_permissions_without_inheriting_credentials() {
+    let mut config = Config {
+        permission_mode: PermissionMode::Deny,
+        sandbox: SandboxMode::Workdir,
+        api_key: "previous-secret".into(),
+        base_url: Some("https://previous.invalid".into()),
+        ..Default::default()
+    };
+    config.select_unbound("new-coder", Some(250_000));
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("agent.toml");
+    config.save_to(&path).unwrap();
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(!saved.contains("api_key") && !saved.contains("previous"));
+    let restricted = format!("disabled_tools = ['shell']\nallowed_paths = ['src']\n{saved}\n[providers.existing]\nmodel = 'keep'");
+    std::fs::write(&path, restricted).unwrap();
+    config.save_to(&path).unwrap();
+    let mut file: FileConfig = toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(file.disabled_tools, ["shell"]);
+    assert_eq!(file.allowed_paths.as_ref().unwrap(), &["src"]);
+    assert_eq!(file.providers.as_ref().unwrap()["existing"].model.as_deref(), Some("keep"));
+    file.api_key = Some("legacy-secret".into());
+    file.base_url = Some("https://legacy.invalid".into());
+    let config = Config::from_file(Some("unbound"), file).unwrap();
+    assert!(config.api_key.is_empty());
+    assert_eq!(config.base_url.as_deref(), Some("https://api.useunbound.ai/v1"));
+    assert_eq!(config.model, "new-coder");
+    assert_eq!(crate::session::configured_context_limit(&config), 250_000);
+    assert!(matches!(config.permission_mode, PermissionMode::Deny));
+    assert_eq!(config.sandbox, SandboxMode::Workdir);
+}
