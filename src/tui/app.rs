@@ -448,6 +448,8 @@ pub struct PendingProviderSwitch {
     pub model_sel: usize,
     /// Resolved API key (carried from key step to model step).
     pub resolved_key: Option<String>,
+    /// Context windows advertised during live discovery, keyed by model ID.
+    pub model_contexts: std::collections::BTreeMap<String, Option<usize>>,
 }
 
 impl App {

@@ -89,7 +89,7 @@ pub(super) async fn handle_tui_slash(
     }
 
     if cmd == "/provider" {
-        super::provider_picker::open_provider_picker(app, config);
+        super::provider_picker::open_provider_picker(app, &session.config);
         return Ok(false);
     }
 
@@ -117,7 +117,11 @@ pub(super) async fn handle_tui_slash(
             crate::config::Provider::Anthropic => "anthropic",
             crate::config::Provider::OpenAi    => "openai",
         };
-        let models = super::provider_picker::models_for_current_provider(config);
+        if slug == crate::llm_client::unbound::SLUG {
+            super::provider_picker::open_unbound_models(app, &session.config).await;
+            return Ok(false);
+        }
+        let models = super::provider_picker::models_for_current_provider(&session.config);
         // Pre-select the current model if it's in the list.
         let model_sel = models.iter().position(|m| m == &session.model).unwrap_or(0);
         app.api_key_input = Some(super::app::PendingProviderSwitch {
@@ -135,6 +139,7 @@ pub(super) async fn handle_tui_slash(
             typing_model:     false,
             model_sel,
             resolved_key:     Some(session.config.api_key.clone()),
+            model_contexts:   Default::default(),
         });
         return Ok(false);
     }

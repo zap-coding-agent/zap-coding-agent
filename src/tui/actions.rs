@@ -485,7 +485,12 @@ pub(super) async fn handle_action(
         }
 
         InputAction::SelectProvider(idx) => {
-            lifecycle::handle_select_provider(app, config, idx);
+            let selected = app.provider_picker.as_ref().and_then(|p| p.entries.get(idx));
+            if selected.is_some_and(|entry| entry.slug == crate::llm_client::unbound::SLUG) {
+                super::provider_picker::open_unbound_models(app, &session.config).await;
+            } else {
+                lifecycle::handle_select_provider(app, &session.config, idx);
+            }
         }
 
         InputAction::ClearInput => {}
@@ -679,7 +684,21 @@ pub(super) async fn handle_action(
                     let selected = pending.models.get(pending.model_sel)
                         .cloned()
                         .unwrap_or_default();
-                    if selected == "Other…" {
+                    if pending.slug == crate::llm_client::unbound::SLUG {
+                        let context = pending.model_contexts[&selected];
+                        app.api_key_input = None;
+                        let text = match session.switch_unbound(&selected, context) {
+                            Ok(()) => {
+                                app.model = selected.clone();
+                                format!("✓ Switched to Unbound AI · {selected}")
+                            }
+                            Err(e) => format!("Could not save provider: {e}"),
+                        };
+                        app.messages.push(UiMessage {
+                            role: MsgRole::Assistant, blocks: vec![UiBlock::Text(text)],
+                        });
+                        app.auto_scroll = true;
+                    } else if selected == "Other…" {
                         // Switch to free-text model entry instead of selecting the literal.
                         pending.typing_model = true;
                         pending.input.clear();
