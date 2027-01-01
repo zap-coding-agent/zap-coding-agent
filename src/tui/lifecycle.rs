@@ -319,6 +319,7 @@ pub(super) fn handle_select_provider(
                     typing_model: false,
                     model_sel: 0,
                     resolved_key: None,
+                    model_contexts: Default::default(),
                 });
             }
         }

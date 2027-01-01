@@ -621,7 +621,7 @@ zap is the only coding agent that runs **local small language models** as first-
 |---|---|
 | **Editors (ACP)** | `zap acp` — native agent in Zed, JetBrains IDEs, and VS Code (via ACP extensions): streaming replies, tool calls with diffs, permission prompts, cancel, session resume |
 | **TUI** | Ratatui terminal UI — streaming output, sidebar with token counts, diff viewer (Ctrl+G), file browser (Ctrl+F), syntax highlighting |
-| **Providers** | LM Studio, Ollama, Anthropic, OpenAI, Gemini, DeepSeek, Groq, Mistral, xAI, Together AI, Perplexity, Cohere, OpenRouter + any OpenAI-compatible endpoint; per-provider settings persisted in `~/.agent.toml` |
+| **Providers** | LM Studio, Ollama, Anthropic, OpenAI, Gemini, DeepSeek, Groq, Mistral, xAI, Together AI, Perplexity, Cohere, OpenRouter, Unbound AI + any OpenAI-compatible endpoint; per-provider settings persisted in `~/.agent.toml` |
 | **Tools** | 15 built-in — read, edit, write, batch-edit, undo, shell, search, glob, code-map, find-def, find-refs, web-fetch, web-search, spawn-agent |
 | **Languages** | AST index: Rust, Python, TypeScript, JavaScript, Go, Java |
 | **Code quality** | `/index quality` — god objects, coupling, dead code candidates, quality score (0–100); reference counts computed in one O(source-size) pass |
@@ -736,10 +736,13 @@ First run will prompt for an API key and model. Use `/provider` to switch later.
 | Ollama | llama3, deepseek-coder | None (local) |
 | Groq | llama-3.3-70b-versatile | API key |
 | OpenRouter | (various) | API key |
+| [Unbound AI](https://useunbound.ai/docs) | Live catalog of chat models with tool support | `UNBOUND_API_KEY` |
 | Yolo-Auto | yolo, yolo-small | API key ([free keys](https://yolo-auto.com)) |
 | DeepSeek | deepseek-chat | API key |
 | xAI | grok-beta | API key |
 | Any OpenAI-compatible | — | API key or none |
+
+**Unbound AI** — [Create an API key](https://useunbound.ai/settings/api/keys) and set `UNBOUND_API_KEY` in your shell before starting `zap`. Choose **Unbound AI** on first run or in `/provider`, then pick a model. ZAP fetches `/v1/models` and uses Chat Completions at `https://api.useunbound.ai/v1`. It remembers the selection without saving the key. Use `/model` to refresh the list.
 
 Yolo-Auto is OpenAI-compatible: set `base_url` to `https://yolo-auto.com/v1/chat/completions` and use a `yolo_...` key. The model catalog for your key is discoverable at `https://yolo-auto.com/v1/models` — zap's model picker and `/models` read it automatically.
 

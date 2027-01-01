@@ -5,7 +5,7 @@ use futures::StreamExt;
 use super::{
     ApiResponse, BeforeOutput, ContentBlock, Message, Usage,
     build_curl_block, check_text_mode_tool_call, normalize_openai_url, redact_token,
-    send_with_retry, LlmProvider,
+    send_with_retry, unbound, LlmProvider,
 };
 
 /// Per-tool-call accumulator for the OpenAI SSE stream.
@@ -31,6 +31,7 @@ pub(super) struct OpenAiClient {
     /// True when the endpoint is Ollama (port 11434 or explicit "ollama" in URL).
     /// Enables num_ctx injection and message-alternation collapsing.
     is_ollama: bool,
+    is_unbound: bool,
     /// num_ctx to inject for Ollama — defaults to 8192, overridden by context_window config.
     ollama_num_ctx: u32,
 }
@@ -67,7 +68,18 @@ impl OpenAiClient {
             auth_header,
             extra_headers,
             is_ollama,
+            is_unbound: false,
             ollama_num_ctx: ollama_num_ctx.unwrap_or(8192),
+        }
+    }
+
+    pub(super) fn unbound(model: String, suppress: bool, disable_stream: bool) -> Self {
+        Self {
+            is_unbound: true,
+            ..Self::new(
+                super::CredentialProvider::Static(unbound::key().unwrap_or_default()),
+                model, Some(unbound::BASE_URL.into()), suppress, disable_stream, None, vec![], None,
+            )
         }
     }
 
@@ -236,7 +248,16 @@ impl OpenAiClient {
         // Fetch the credential (static key or gcloud ADC token).
         let api_key = self.credential.get().map_err(|e| anyhow::anyhow!("{e}"))?;
 
-        if let Ok(mut v) = serde_json::from_slice::<serde_json::Value>(body_bytes) {
+        // Never put the environment key in the diagnostic curl command. Use a
+        // single idempotency key for all HTTP retries of this logical request.
+        let mut idempotency_key = None;
+        if self.is_unbound {
+            anyhow::ensure!(!api_key.is_empty(), "{}", unbound::MISSING_KEY);
+            anyhow::ensure!(unbound::valid_id(&self.model), "Select an Unbound AI model with /provider.");
+            let mut bytes = [0; 16];
+            getrandom::getrandom(&mut bytes).map_err(|e| anyhow::anyhow!("Cannot generate request ID: {e}"))?;
+            idempotency_key = Some(format!("{:032x}", u128::from_be_bytes(bytes)));
+        } else if let Ok(mut v) = serde_json::from_slice::<serde_json::Value>(body_bytes) {
             let n = v["tools"].as_array().map(|t| t.len()).unwrap_or(0);
 
             let auth_val = if api_key.is_empty() {
@@ -296,6 +317,9 @@ impl OpenAiClient {
                     api_key.clone()
                 };
                 req = req.header(auth_header.as_str(), &value);
+            }
+            if let Some(key) = &idempotency_key {
+                req = req.header("Idempotency-Key", key);
             }
             for (name, value) in extra_headers {
                 req = req.header(name.as_str(), value.as_str());
@@ -376,6 +400,9 @@ impl LlmProvider for OpenAiClient {
 
         if !resp.status().is_success() {
             let status = resp.status();
+            if self.is_unbound {
+                anyhow::bail!("{}", unbound::http_error(status));
+            }
             let text = resp.text().await.unwrap_or_default();
             crate::log::write_llm("ERROR [openai]", &format!("HTTP {} — {}", status, text));
             check_text_mode_tool_call(&text, tools_were_sent);
@@ -387,6 +414,9 @@ impl LlmProvider for OpenAiClient {
             let json: serde_json::Value = serde_json::from_str(&text)
                 .context("failed to parse OpenAI JSON response")?;
 
+            if self.is_unbound && (!json["error"].is_null() || !json["choices"][0]["message"].is_object()) {
+                anyhow::bail!("Invalid Unbound AI chat response.");
+            }
             let choice = &json["choices"][0];
             let message = &choice["message"];
             let finish_reason = choice["finish_reason"].as_str().unwrap_or("stop").to_string();
@@ -495,6 +525,7 @@ impl LlmProvider for OpenAiClient {
                     stream.next(),
                 ).await {
                     Ok(Some(c)) => c,
+                    Ok(None) if self.is_unbound => anyhow::bail!("Unbound AI stream ended before [DONE]. Check usage before retrying."),
                     Ok(None) => break 'outer,
                     Err(_elapsed) => {
                         let idle = last_data.elapsed().as_secs();
@@ -526,7 +557,12 @@ impl LlmProvider for OpenAiClient {
                         continue;
                     }
                 };
-                let bytes: bytes::Bytes = chunk.context("SSE stream error")?;
+                let bytes: bytes::Bytes = if self.is_unbound {
+                    // Do not replay a partially consumed completion in the session retry loop.
+                    chunk.context("Unbound AI stream interrupted. Check usage before retrying.")?
+                } else {
+                    chunk.context("SSE stream error")?
+                };
                 first_data_seen = true;
                 last_data = std::time::Instant::now();
                 buf.push_str(&String::from_utf8_lossy(&bytes));
@@ -537,7 +573,11 @@ impl LlmProvider for OpenAiClient {
 
                     if let Some(data) = line.strip_prefix("data: ") {
                         if data == "[DONE]" { break 'outer; }
-                        if let Ok(event) = serde_json::from_str::<serde_json::Value>(data) {
+                        let event = serde_json::from_str::<serde_json::Value>(data);
+                        if self.is_unbound && !event.as_ref().is_ok_and(|e| e["error"].is_null()) {
+                            anyhow::bail!("Unbound AI reported a streaming error. Check usage before retrying.");
+                        }
+                        if let Ok(event) = event {
                             let choice = &event["choices"][0];
                             let delta = &choice["delta"];
 
@@ -678,7 +718,9 @@ impl LlmProvider for OpenAiClient {
             (content, stop_reason, usage)
         };
 
-        {
+        if self.is_unbound {
+            anyhow::ensure!(!content.is_empty(), "Unbound AI returned an empty completion.");
+        } else {
             let resp_val = serde_json::json!({
                 "stop_reason": stop_reason,
                 "usage": {
@@ -709,3 +751,7 @@ impl LlmProvider for OpenAiClient {
         Ok(ApiResponse { content, stop_reason, usage })
     }
 }
+
+#[cfg(test)]
+#[path = "unbound_tests.rs"]
+mod unbound_tests;

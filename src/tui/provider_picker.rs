@@ -1,5 +1,52 @@
 use super::app::{App, ProviderEntry, ProviderKind, ProviderPickerState};
 use crate::config::Config;
+use crate::llm_client::unbound;
+
+pub(super) fn unbound_entry() -> ProviderEntry {
+    ProviderEntry {
+        slug: unbound::SLUG.into(),
+        name: "Unbound AI".into(),
+        hint: unbound::KEY_ENV.into(),
+        kind: ProviderKind::OpenAi,
+        models: Vec::new(),
+        base_url: Some(unbound::BASE_URL.into()),
+        needs_key: false,
+        coming_soon: false,
+        auth_header: None,
+        ready: unbound::key().is_some(),
+    }
+}
+
+/// Fetch only after selection. Never prompt for a key or fall back to arbitrary model names.
+pub(super) async fn open_unbound_models(app: &mut App, config: &Config) {
+    show_unbound_models(app, config, unbound::models().await);
+}
+
+fn show_unbound_models(app: &mut App, config: &Config, result: anyhow::Result<unbound::Catalog>) {
+    app.provider_picker = None;
+    let catalog = match result {
+        Ok(catalog) => catalog,
+        Err(e) => {
+            app.command_popup = Some(super::app::CommandPopup {
+                title: "Unbound AI".into(), text: e.to_string(), scroll: 0,
+            });
+            return;
+        }
+    };
+    let models: Vec<_> = catalog.keys().cloned().collect();
+    let model_sel = config.all_providers.get(unbound::SLUG)
+        .and_then(|e| e.model.as_ref())
+        .and_then(|id| models.iter().position(|m| m == id))
+        .unwrap_or(0);
+    let entry = unbound_entry();
+    app.api_key_input = Some(super::app::PendingProviderSwitch {
+        slug: entry.slug, name: entry.name, models, model_sel,
+        kind_str: "openai", provider: crate::config::Provider::OpenAi,
+        base_url: entry.base_url, auth_header: None, input: String::new(),
+        has_existing_key: false, picking_base_url: false, picking_model: true,
+        typing_model: false, resolved_key: None, model_contexts: catalog,
+    });
+}
 
 pub(super) fn bedrock_entry(slug: &str) -> ProviderEntry {
     let mantle = slug == "bedrock_mantle";
@@ -136,6 +183,7 @@ pub(super) fn open_provider_picker(app: &mut App, config: &Config) {
         ProviderEntry { slug: "together".into(),   name: "Together AI".into(),                hint: "Llama / Qwen / Mistral open models".into(),    kind: ProviderKind::OpenAi,    models: vec!["meta-llama/Llama-3-70b-chat-hf".into(), "Qwen/Qwen2.5-72B-Instruct-Turbo".into(), "Other…".into()], base_url: Some("https://api.together.xyz/v1/chat/completions".into()),                      needs_key: true, coming_soon: false, auth_header: None,       ready: false },
         ProviderEntry { slug: "perplexity".into(), name: "Perplexity".into(),                 hint: "sonar-pro · web-grounded answers".into(),      kind: ProviderKind::OpenAi,    models: vec!["sonar-pro".into(), "sonar".into(), "sonar-reasoning".into(), "Other…".into()],    base_url: Some("https://api.perplexity.ai/chat/completions".into()),                         needs_key: true, coming_soon: false, auth_header: None,       ready: false },
         ProviderEntry { slug: "cohere".into(),     name: "Cohere".into(),                     hint: "command-a-03-2025 / command-r7b".into(),        kind: ProviderKind::OpenAi,    models: vec!["command-a-03-2025".into(), "command-r7b-12-2024".into(), "command-r-08-2024".into(), "Other…".into()], base_url: Some("https://api.cohere.ai/compatibility/v1/chat/completions".into()),            needs_key: true, coming_soon: false, auth_header: None,       ready: false },
+        unbound_entry(),
         ProviderEntry { slug: "openrouter".into(), name: "OpenRouter".into(),                 hint: "200+ models — Claude, GPT, Gemini, Llama…".into(),   kind: ProviderKind::OpenAi,    models: vec!["anthropic/claude-fable-5".into(), "anthropic/claude-opus-4.8".into(), "anthropic/claude-sonnet-4.6".into(), "openai/gpt-4.1".into(), "openai/gpt-4.1-mini".into(), "meta-llama/llama-4-maverick".into(), "meta-llama/llama-3.3-70b-instruct:free".into(), "google/gemini-2.5-pro".into(), "google/gemini-2.5-flash".into(), "deepseek/deepseek-r1".into(), "deepseek/deepseek-chat".into(), "qwen/qwen3-235b-a22b".into(), "mistralai/mistral-large-2512".into(), "x-ai/grok-4.20".into(), "Other…".into()], base_url: Some("https://openrouter.ai/api/v1/chat/completions".into()),          needs_key: true, coming_soon: false, auth_header: None,       ready: false },
         ProviderEntry { slug: "kimi".into(),       name: "Kimi (Moonshot AI)".into(),         hint: "moonshot-v1 · long context up to 128k".into(),        kind: ProviderKind::OpenAi,    models: vec!["moonshot-v1-128k".into(), "moonshot-v1-32k".into(), "moonshot-v1-8k".into(), "Other…".into()], base_url: Some("https://api.moonshot.cn/v1/chat/completions".into()),             needs_key: true, coming_soon: false, auth_header: None,       ready: false },
         ProviderEntry { slug: "zhipu".into(),      name: "Zhipu AI (GLM)".into(),             hint: "glm-4-flash free · glm-4-plus / glm-z1".into(),       kind: ProviderKind::OpenAi,    models: vec!["glm-4-flash".into(), "glm-4-air".into(), "glm-4-plus".into(), "glm-z1-flash".into(), "glm-z1-air".into(), "Other…".into()], base_url: Some("https://open.bigmodel.cn/api/paas/v4/chat/completions".into()), needs_key: true, coming_soon: false, auth_header: None,       ready: false },
@@ -185,4 +233,44 @@ pub(super) fn open_provider_picker(app: &mut App, config: &Config) {
     entries.extend(user_entries);
 
     app.provider_picker = Some(ProviderPickerState { entries, selected: 0, is_onboarding: false });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn unbound_in_both_pickers_without_a_url_or_key_prompt() {
+        let mut app = App::new("test", "");
+        // Force onboarding independently of the developer's other credentials.
+        let mut config = Config {
+            provider_slug: unbound::SLUG.into(), model: String::new(), ..Default::default()
+        };
+        super::super::startup::maybe_open_onboarding_picker(&mut app, &config);
+        for onboarding in [true, false] {
+            if !onboarding {
+                config.select_unbound("new-coder", Some(250_000));
+                open_provider_picker(&mut app, &config);
+            }
+            let picker = app.provider_picker.as_ref().unwrap();
+            assert_eq!(picker.is_onboarding, onboarding);
+            let mut matches = picker.entries.iter().filter(|e| e.slug == unbound::SLUG);
+            let entry = matches.next().unwrap();
+            assert!(matches.next().is_none());
+            assert_eq!(entry.name, "Unbound AI");
+            assert_eq!(entry.base_url.as_deref(), Some(unbound::BASE_URL));
+            assert!(entry.models.is_empty() && !entry.needs_key);
+        }
+        show_unbound_models(&mut app, &config, Ok([
+            ("another".into(), None), ("new-coder".into(), Some(250_000)),
+        ].into()));
+        let pending = app.api_key_input.take().unwrap();
+        assert!(pending.picking_model && !pending.picking_base_url && !pending.typing_model);
+        assert_eq!(pending.models, ["another", "new-coder"]);
+        assert_eq!(pending.model_sel, 1);
+        assert!(pending.resolved_key.is_none());
+        show_unbound_models(&mut app, &config, Err(anyhow::anyhow!(unbound::MISSING_KEY)));
+        assert!(app.api_key_input.is_none());
+        assert!(app.command_popup.unwrap().text.contains("UNBOUND_API_KEY"));
+    }
 }

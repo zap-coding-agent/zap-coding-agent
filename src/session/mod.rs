@@ -613,7 +613,7 @@ impl Session {
             "/cost"        => self.cmd_cost(),
             "/models"      => self.cmd_models().await,
             "/sessions"    => self.cmd_sessions(arg),
-            "/provider"    => self.cmd_provider(config),
+            "/provider"    => self.cmd_provider().await,
             "/memory"      => self.cmd_memory(arg),
             "/audit"       => self.cmd_audit(arg),
             "/compact"     => { self.cmd_compact().await; }
