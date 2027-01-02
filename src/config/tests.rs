@@ -524,3 +524,29 @@ fn unbound_round_trip_preserves_permissions_without_inheriting_credentials() {
     assert!(matches!(config.permission_mode, PermissionMode::Deny));
     assert_eq!(config.sandbox, SandboxMode::Workdir);
 }
+
+#[test]
+fn aiapi_network_uses_only_its_own_saved_key() {
+    let toml_str = r#"
+provider = "aiapi-network"
+api_key  = "legacy-secret"
+
+[providers.openai]
+kind     = "openai"
+api_key  = "openai-secret"
+
+[providers.aiapi-network]
+kind     = "openai"
+model    = "glm-5.3-flash"
+base_url = "https://api.aiapi.network/v1/chat/completions"
+"#;
+    let without_key = Config::from_file(Some("aiapi-network"), toml::from_str(toml_str).unwrap()).unwrap();
+    assert!(without_key.api_key.is_empty());
+    assert_eq!(without_key.base_url.as_deref(), Some("https://api.aiapi.network/v1/chat/completions"));
+
+    let mut file: FileConfig = toml::from_str(toml_str).unwrap();
+    file.providers.as_mut().unwrap().get_mut("aiapi-network").unwrap().api_key = Some("aiapi_test".into());
+    let with_key = Config::from_file(Some("aiapi-network"), file).unwrap();
+    assert_eq!(with_key.api_key, "aiapi_test");
+    assert_eq!(with_key.model, "glm-5.3-flash");
+}

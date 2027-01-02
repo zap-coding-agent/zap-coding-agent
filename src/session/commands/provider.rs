@@ -15,7 +15,7 @@ pub fn provider_slugs() -> Vec<&'static str> {
         "bedrock_mantle",
         "openai", "gemini", "deepseek", "groq", "mistral",
         "xai", "together", "perplexity", "cohere",
-        unbound::SLUG, "openrouter", "kimi", "zhipu", "qwen", "fireworks", "cerebras", "opencode_zen", "yolo-auto", "custom",
+        unbound::SLUG, "openrouter", "kimi", "zhipu", "qwen", "fireworks", "cerebras", "opencode_zen", "yolo-auto", "aiapi-network", "custom",
     ]
 }
 
@@ -96,6 +96,7 @@ impl Session {
             ProviderDef { slug: "cerebras",   name: "Cerebras",                   hint: "gpt-oss-120b · glm-4.7 · wafer-scale inference", kind: ProviderKind::OpenAi,    models: vec!["gpt-oss-120b".into(), "zai-glm-4.7".into(), "Other…".into()], base_url: Some("https://api.cerebras.ai/v1/chat/completions"),                needs_key: true,  coming_soon: false, auth_header: None,       ready: false },
             ProviderDef { slug: "opencode_zen", name: "OpenCode Zen (Go plan)",   hint: "grok-4.5 / glm-5.2 / kimi-k3 / deepseek-v4-pro …", kind: ProviderKind::OpenAi,    models: vec!["grok-4.5".into(), "glm-5.2".into(), "glm-5.1".into(), "kimi-k3".into(), "kimi-k2.7-code".into(), "kimi-k2.6".into(), "deepseek-v4-pro".into(), "deepseek-v4-flash".into(), "mimo-v2.5".into(), "mimo-v2.5-pro".into(), "Other…".into()], base_url: Some("https://opencode.ai/zen/go/v1/chat/completions"), needs_key: true,  coming_soon: false, auth_header: None,       ready: false },
             ProviderDef { slug: "yolo-auto",  name: "Yolo-Auto",                  hint: "yolo / yolo-small · OpenAI-compatible · flat-rate", kind: ProviderKind::OpenAi,    models: vec!["yolo".into(), "yolo-small".into(), "Other…".into()], base_url: Some("https://yolo-auto.com/v1/chat/completions"),          needs_key: true,  coming_soon: false, auth_header: None,       ready: false },
+            ProviderDef { slug: "aiapi-network",  name: "AI API",                  hint: "aiapi.network · glm-5.3-flash / gpt-6.1-terra", kind: ProviderKind::OpenAi,    models: vec!["glm-5.3-flash".into(), "gpt-6.1-terra".into(), "glm-5.4".into(), "Other…".into()], base_url: Some("https://api.aiapi.network/v1/chat/completions"),          needs_key: true,  coming_soon: false, auth_header: None,       ready: false },
             ProviderDef { slug: "custom",     name: "Custom (OpenAI-compatible)", hint: "any OpenAI-compatible endpoint",               kind: ProviderKind::OpenAi,    models: vec!["Other…".into()],                                                                base_url: None,                                                                                needs_key: false, coming_soon: false, auth_header: None,       ready: false },
         ];
 

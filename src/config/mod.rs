@@ -437,10 +437,13 @@ impl Config {
             (Provider::OpenAi, String::new(), model, None)
         } else {
             // ── api_key ───────────────────────────────────────────────────────────
+            // AI API only gets its own saved key, never one meant for another service.
+            let own_key_only = provider_slug == "aiapi-network";
             let api_key = env::var("AGENT_API_KEY").ok()
                 .or_else(|| active_entry.and_then(|e| e.api_key.clone()).filter(|k| !k.is_empty()))
-                .or(file.api_key)
+                .or(file.api_key.filter(|_| !own_key_only))
                 .unwrap_or_else(|| match provider {
+                    _ if own_key_only => String::new(),
                     Provider::Anthropic => env::var("ANTHROPIC_API_KEY").unwrap_or_default(),
                     Provider::OpenAi    => env::var("OPENAI_API_KEY").unwrap_or_default(),
                 });
