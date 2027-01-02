@@ -739,6 +739,7 @@ First run will prompt for an API key and model. Use `/provider` to switch later.
 | [Unbound AI](https://useunbound.ai/docs) | Live catalog of chat models with tool support | `UNBOUND_API_KEY` |
 | Yolo-Auto | yolo, yolo-small | API key ([free keys](https://yolo-auto.com)) |
 | AI API (aiapi.network) | glm-5.3-flash, gpt-6.1-terra | API key ([create one](https://aiapi.network/keys)) |
+| [MartLLM](https://martllm.com/docs?ref=agent:zap) | deepseek/deepseek-v4-flash, moonshotai/kimi-k3, minimax/minimax-m4 | API key ([create one](https://martllm.com/signup?ref=agent:zap&next=/dashboard/keys)) |
 | DeepSeek | deepseek-chat | API key |
 | xAI | grok-beta | API key |
 | Any OpenAI-compatible | — | API key or none |
@@ -748,6 +749,8 @@ First run will prompt for an API key and model. Use `/provider` to switch later.
 Yolo-Auto is OpenAI-compatible: set `base_url` to `https://yolo-auto.com/v1/chat/completions` and use a `yolo_...` key. The model catalog for your key is discoverable at `https://yolo-auto.com/v1/models` — zap's model picker and `/models` read it automatically.
 
 **AI API** (aiapi.network) — choose **AI API** in `/provider` and paste an `aiapi_...` key. ZAP uses Chat Completions at `https://api.aiapi.network/v1`, and `/models` lists every model on sale, image and audio models included.
+
+**MartLLM** — choose **MartLLM** in `/provider` and paste a `mart_...` key. ZAP uses Chat Completions at `https://api.martllm.com/v1`, and `/models` lists the chat models on sale (ids keep the lab prefix, e.g. `moonshotai/kimi-k3`).
 
 ---
 

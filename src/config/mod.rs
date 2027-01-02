@@ -437,8 +437,8 @@ impl Config {
             (Provider::OpenAi, String::new(), model, None)
         } else {
             // ── api_key ───────────────────────────────────────────────────────────
-            // AI API only gets its own saved key, never one meant for another service.
-            let own_key_only = provider_slug == "aiapi-network";
+            // AI API and MartLLM only get their own saved key, never one meant for another service.
+            let own_key_only = matches!(provider_slug, "aiapi-network" | "martllm");
             let api_key = env::var("AGENT_API_KEY").ok()
                 .or_else(|| active_entry.and_then(|e| e.api_key.clone()).filter(|k| !k.is_empty()))
                 .or(file.api_key.filter(|_| !own_key_only))
