@@ -550,3 +550,29 @@ base_url = "https://api.aiapi.network/v1/chat/completions"
     assert_eq!(with_key.api_key, "aiapi_test");
     assert_eq!(with_key.model, "glm-5.3-flash");
 }
+
+#[test]
+fn martllm_uses_only_its_own_saved_key() {
+    let toml_str = r#"
+provider = "martllm"
+api_key  = "legacy-secret"
+
+[providers.openai]
+kind     = "openai"
+api_key  = "openai-secret"
+
+[providers.martllm]
+kind     = "openai"
+model    = "deepseek/deepseek-v4-flash"
+base_url = "https://api.martllm.com/v1/chat/completions"
+"#;
+    let without_key = Config::from_file(Some("martllm"), toml::from_str(toml_str).unwrap()).unwrap();
+    assert!(without_key.api_key.is_empty());
+    assert_eq!(without_key.base_url.as_deref(), Some("https://api.martllm.com/v1/chat/completions"));
+
+    let mut file: FileConfig = toml::from_str(toml_str).unwrap();
+    file.providers.as_mut().unwrap().get_mut("martllm").unwrap().api_key = Some("mart_test".into());
+    let with_key = Config::from_file(Some("martllm"), file).unwrap();
+    assert_eq!(with_key.api_key, "mart_test");
+    assert_eq!(with_key.model, "deepseek/deepseek-v4-flash");
+}
